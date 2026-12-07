@@ -27,8 +27,10 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const { id } = await params;
 
   const result = await withTenant(String(lodgeId), async (db) => {
-    const payment = await db.payment.findFirst({ where: { id, lodgeId: String(lodgeId) } });
+    const payment = await db.payment.findFirst({ where: { id, lodgeId: String(lodgeId) }, include: { account: { select: { isMemberCredit: true } } } });
     if (!payment) return { error: 'notfound' as const };
+    // Entrada de crédito do irmão: desfaz-se em "Créditos dos irmãos", que confere se o crédito já foi usado.
+    if (payment.account?.isMemberCredit) return { error: 'memberCredit' as const };
 
     const locked = await findClosedTermForDate(db, String(lodgeId), payment.paidAt);
     if (locked) return { error: 'locked' as const, term: locked };
@@ -111,6 +113,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   if ('error' in result) {
     if (result.error === 'ledger') return NextResponse.json({ error: result.message, code: 'LEDGER_LOCKED' }, { status: 409 });
     if (result.error === 'notfound') return NextResponse.json({ error: 'Pagamento não encontrado.' }, { status: 404 });
+    if (result.error === 'memberCredit') return NextResponse.json({ error: 'Esta é a entrada de um crédito do irmão: desfaça em Créditos dos irmãos (lá o sistema confere se o crédito já foi usado).' }, { status: 409 });
     if (result.error === 'locked') {
       return NextResponse.json(
         { error: `Período encerrado (${result.term.title}). Não é possível estornar pagamento dentro de um veneralato já fechado.` },

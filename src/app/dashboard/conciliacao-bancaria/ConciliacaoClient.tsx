@@ -47,8 +47,16 @@ function SettlePicker({ bankTxId, description, banks, onDone, onError }: { bankT
     }))) return;
     const accountId = s.accountId;
     setBusy(accountId);
-    const res = await fetch(`/api/bank-reconciliation/${bankTxId}/settle`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accountId, bankAccountId: bankId }) });
-    const json = await res.json().catch(() => ({}));
+    const send = (excessAsCredit: boolean) => fetch(`/api/bank-reconciliation/${bankTxId}/settle`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accountId, bankAccountId: bankId, excessAsCredit }) });
+    let res = await send(false);
+    let json = await res.json().catch(() => ({}));
+    // Linha maior que o saldo de cobrança de irmão: o excedente pode virar crédito dele (usado depois, com o aceite dele).
+    if (res.status === 400 && json.code === 'EXCESS') {
+      const ok = await askConfirm({ title: 'Valor maior que o saldo', message: `${json.error} A cobrança fica quitada pelo saldo e o resto vira crédito do irmão.`, confirmLabel: 'Quitar e lançar o crédito' });
+      if (!ok) { setBusy(null); return; }
+      res = await send(true);
+      json = await res.json().catch(() => ({}));
+    }
     setBusy(null);
     if (res.ok) onDone(); else onError(json.error ?? 'Erro ao dar baixa.');
   }

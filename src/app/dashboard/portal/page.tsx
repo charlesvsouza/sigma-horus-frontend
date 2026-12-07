@@ -13,6 +13,7 @@ import { ReportDocument } from '@/components/report/report-document';
 import { AcordoCard, type PortalAgreementView } from './AcordoCard';
 import { PendenciasCard, type CollectionInfo } from './PendenciasCard';
 import { CpfLookupCard } from './CpfLookupCard';
+import { CreditoCard } from './CreditoCard';
 
 interface MemberSummary {
   id: string;
@@ -405,6 +406,8 @@ export default function PortalPage() {
         ) : null}
 
         {!loading && member && agreement ? <AcordoCard agreement={agreement} onChanged={() => void load()} /> : null}
+
+        {!loading && member ? <CreditoCard onChanged={() => void load()} /> : null}
 
         {!loading && member ? (
           <PendenciasCard accounts={payableAccounts} collection={collection} onChanged={() => void load()} />

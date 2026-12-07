@@ -50,6 +50,8 @@ export const AUDIT_ENTITY_LABEL: Record<string, string> = {
   'ledger-checkpoint': 'Conferência do caixa',
   'hospitality-request': 'Pedido de hospitalaria',
   'lodge-event': 'Evento da loja',
+  'member-credit': 'Crédito do irmão',
+  'member-credit-request': 'Pedido de uso do crédito do irmão',
   'session-visitor': 'Visitante da sessão',
   'session-convocacao': 'Convocação de sessão',
   'campaign-convocacao': 'Convocação de campanha',

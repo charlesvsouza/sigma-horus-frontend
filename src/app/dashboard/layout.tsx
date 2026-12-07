@@ -140,6 +140,7 @@ const NAV: NavGroupDef[] = [
           { href: '/dashboard/painel-cobranca', label: 'Painel de cobrança', roles: ['admin', 'treasurer'] },
           // Conferir os avisos "Já paguei" e dar baixa (quitar) ou recusar; também registra pagamento à mão.
           { href: '/dashboard/pagamentos', label: 'Baixa de pagamentos', roles: ['admin', 'treasurer'] },
+          { href: '/dashboard/creditos', label: 'Créditos dos irmãos', roles: ['admin', 'treasurer'] },
           { href: '/dashboard/relatorios/inadimplencia', label: 'Inadimplência (Art. 002)', roles: ['admin', 'venerable', 'treasurer'] },
           // Planos de pagamento das taxas de iniciação/elevação/exaltação (decisão do dono: os três). Ver lib/degree-fee.ts.
           { href: '/dashboard/taxas-de-grau', label: 'Taxas de grau', roles: ['admin', 'venerable', 'treasurer'] },

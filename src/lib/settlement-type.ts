@@ -2,7 +2,7 @@
 // (Payment.method: pix, dinheiro, cartão…): a forma diz como o dinheiro andou; o tipo de baixa diz
 // como a loja ficou sabendo e deu a conta por quitada. Só descritivo — não muda saldo nem relatório de valores.
 
-export type SettlementType = 'asaas_auto' | 'bank_auto' | 'receipt_check' | 'bank_statement' | 'cash' | 'manual_other' | 'import' | 'pre_opening';
+export type SettlementType = 'asaas_auto' | 'bank_auto' | 'receipt_check' | 'bank_statement' | 'cash' | 'manual_other' | 'import' | 'pre_opening' | 'member_credit';
 
 export const SETTLEMENT_LABEL: Record<SettlementType, string> = {
   asaas_auto: 'Automática Asaas',
@@ -13,6 +13,7 @@ export const SETTLEMENT_LABEL: Record<SettlementType, string> = {
   manual_other: 'Manual — outro',
   import: 'Importação',
   pre_opening: 'Pago antes da abertura do livro caixa',
+  member_credit: 'Quitado com crédito do irmão',
 };
 
 /** O que a Tesouraria pode escolher à mão (nos dois modos de cobrança). Automática e Importação só o sistema grava. */
@@ -26,8 +27,21 @@ export const SELECTABLE_SETTLEMENTS: SettlementType[] = ['receipt_check', 'bank_
 export const PRE_OPENING: SettlementType = 'pre_opening';
 export const isPreOpening = (t: unknown): boolean => t === PRE_OPENING;
 
-/** Filtro Prisma para somas de CAIXA/receita: tira as baixas "antes da abertura" (e mantém as sem tipo, dos antigos). */
-export const CASH_PAYMENT_WHERE: { OR: { settlementType: null | { not: string } }[] } = { OR: [{ settlementType: null }, { settlementType: { not: PRE_OPENING } }] };
+/**
+ * "Quitado com crédito do irmão": o dinheiro já entrou no caixa quando o irmão pagou (conta de crédito).
+ * O uso só quita a captação, com o aceite dele — não é nova entrada de caixa nem receita de novo.
+ */
+export const MEMBER_CREDIT: SettlementType = 'member_credit';
+export const isMemberCreditUse = (t: unknown): boolean => t === MEMBER_CREDIT;
+
+/** Baixas que quitam conta sem movimentar caixa (fora de saldos, extratos, receita do período e fundos). */
+export const NON_CASH_SETTLEMENTS: SettlementType[] = [PRE_OPENING, MEMBER_CREDIT];
+export const isNonCashSettlement = (t: unknown): boolean => (NON_CASH_SETTLEMENTS as unknown[]).includes(t);
+
+/** Filtro Prisma para somas de CAIXA/receita: tira as baixas sem caixa (e mantém as sem tipo, dos antigos). */
+export const CASH_PAYMENT_WHERE: { OR: ({ settlementType: null } | { settlementType: { notIn: string[] } })[] } = {
+  OR: [{ settlementType: null }, { settlementType: { notIn: NON_CASH_SETTLEMENTS } }],
+};
 
 /** Só a Tesouraria e a gestão registram este tipo (não vira atalho para sumir com dívida). */
 export function canRegisterPreOpening(role: string | null | undefined): boolean {

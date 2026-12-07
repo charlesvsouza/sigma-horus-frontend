@@ -76,7 +76,7 @@ export async function GET() {
     ),
     withTenant(String(lodgeId), (db) =>
       db.account.findMany({
-        where: { lodgeId: String(lodgeId), memberId: String(memberId) },
+        where: { lodgeId: String(lodgeId), memberId: String(memberId), isMemberCredit: false }, // crédito do irmão aparece no quadro "Meu crédito na loja"
         select: {
           id: true, title: true, type: true, amount: true, dueDate: true, status: true, memberId: true, approvalStatus: true, degreeFeePlan: { select: { paymentMethod: true } },
           chartAccount: { select: { name: true, category: true } },

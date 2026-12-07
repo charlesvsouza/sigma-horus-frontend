@@ -7,6 +7,8 @@ import { checkLedgerOpen } from '@/lib/ledger-lock-server';
 import { syncMemberBlock } from '@/lib/member-block-sync';
 import { isPlainAccount, syncPlainAccountStatus } from '@/lib/account-status';
 import { coversAmount, isValidMoney, remainingAmount, round2 } from '@/lib/money';
+import { excessOver } from '@/lib/member-credit';
+import { createCreditEntry } from '@/lib/member-credit-server';
 import { asaasConflictBody, findOpenAsaasCharges, groupedChargeNumbers, notifyAsaasReceivedInCash } from '@/lib/asaas-manual';
 import { dispatch } from '@/lib/messaging';
 import { buildLodgeChannels } from '@/lib/lodge-channels';
@@ -82,6 +84,8 @@ export async function POST(request: Request) {
   // Multa e juros por atraso recebidos junto (conta a receber de irmão): lançados à parte, em
   // "1.2.06 Multas e Juros por Atraso" — a conta original quita pelo valor dela.
   const rawLateCharge = body?.lateCharge != null && body.lateCharge !== '' ? Number(body.lateCharge) : 0;
+  // Recebido a maior de um irmão: o que passar do saldo em aberto vira crédito dele (decisão do dono, 07/12/2026).
+  const excessAsCredit = body?.excessAsCredit === true;
   const lateCharge = round2(rawLateCharge);
 
   if (!accountId) {
@@ -170,10 +174,18 @@ export async function POST(request: Request) {
     // Não aceita pagamento acima do saldo em aberto (conta de um membro ou conta simples) —
     // barra também o clique duplicado/retentativa que lançaria a baixa duas vezes.
     const plainAccount = await isPlainAccount(db, account);
+    let payAmount = amount;
+    let excess = 0;
     if (account.memberId || plainAccount) {
       const paidAgg = await db.payment.aggregate({ _sum: { amount: true }, where: { accountId } });
       const open = remainingAmount(Number(account.amount), Number(paidAgg._sum.amount ?? 0));
-      if (amount > open) return { overpay: open } as const;
+      if (amount > open) {
+        // Excedente vira crédito do irmão: só em conta a receber de irmão, com saldo em aberto e entrada de caixa de verdade.
+        const canCredit = excessAsCredit && account.type === 'RECEIVABLE' && account.memberId && !account.isMemberCredit && !preOpening && open > 0;
+        if (!canCredit) return { overpay: open } as const;
+        excess = excessOver(amount, open);
+        payAmount = open;
+      }
     }
 
     // Mesmo número de controle já usado em outra baixa: só vale entre contas do MESMO Pix agrupado.
@@ -193,7 +205,7 @@ export async function POST(request: Request) {
         accountId,
         memberId,
         bankAccountId: bank?.id ?? null,
-        amount,
+        amount: payAmount,
         paidAt,
         method: method || 'manual',
         settlementType,
@@ -205,6 +217,13 @@ export async function POST(request: Request) {
         bankAccount: { select: { id: true, name: true, kind: true } },
       },
     });
+
+    if (excess > 0 && account.memberId && bank) {
+      await createCreditEntry(db, {
+        lodgeId: String(lodgeId), memberId: account.memberId, amount: excess, paidAt, bankAccountId: bank.id, origin: 'overpayment',
+        note: `excedente do pagamento de "${account.title}"${note ? ` — ${note}` : ''}`, method: method || 'manual', settlementType, userId: String(session.user.id),
+      });
+    }
 
     if (account.type === 'PAYABLE' && proofRef) await recordPaymentProof(db, { lodgeId: String(lodgeId), userId: String(session.user.id), paymentId: created.id, accountId, ref: proofRef });
 
@@ -251,7 +270,7 @@ export async function POST(request: Request) {
     // Linha do extrato: só concilia crédito ainda livre e do mesmo valor (com o acréscimo, o crédito é
     // o total) — senão a baixa segue sem vínculo.
     if (bankTransactionId && account.type === 'RECEIVABLE' && !preOpening) {
-      const credited = round2(amount + lateCharge);
+      const credited = round2(amount + lateCharge); // com excedente, o crédito do extrato é o total recebido
       await db.bankTransaction.updateMany({
         where: { id: bankTransactionId, lodgeId: String(lodgeId), status: 'unmatched', amount: { gte: credited - 0.005, lte: credited + 0.005 } },
         data: { status: 'matched', matchedPaymentId: created.id },
@@ -293,7 +312,7 @@ export async function POST(request: Request) {
       await syncMemberBlock(db, String(lodgeId), memberId);
     }
 
-    await logAudit(db, { lodgeId: String(lodgeId), userId: session.user.id, action: 'CREATE', entity: 'payment', entityId: created.id, metadata: { accountId, amount, method, settlementType, ...(lateCharge > 0 ? { lateCharge } : {}) } });
+    await logAudit(db, { lodgeId: String(lodgeId), userId: session.user.id, action: 'CREATE', entity: 'payment', entityId: created.id, metadata: { accountId, amount: payAmount, method, settlementType, ...(lateCharge > 0 ? { lateCharge } : {}), ...(excess > 0 ? { excessAsCredit: excess } : {}) } });
 
     let lodgeName = 'Sua loja';
     let lodgeChannels = buildLodgeChannels(null);
@@ -303,7 +322,7 @@ export async function POST(request: Request) {
       lodgeChannels = buildLodgeChannels(lodge);
     }
 
-    return { payment: created, lodgeName, lodgeChannels, chargeIds: openCharges.map((c) => c.id), lateCharge };
+    return { payment: created, lodgeName, lodgeChannels, chargeIds: openCharges.map((c) => c.id), lateCharge, excess };
   });
 
   if ('locked' in result && result.locked) {
@@ -377,7 +396,7 @@ export async function POST(request: Request) {
       'email',
       payment.member.email,
       `Pagamento confirmado — ${lodgeName}`,
-      `Olá, ${payment.member.name}.\n\nConfirmamos o recebimento do seu pagamento de ${valor} em ${data}, referente a "${payment.account.title}".\n\nAtenciosamente,\n${lodgeName}`,
+      `Olá, ${payment.member.name}.\n\nConfirmamos o recebimento do seu pagamento de ${valor} em ${data}, referente a "${payment.account.title}".${result.excess > 0 ? `\n\nO valor que passou do saldo (${brl(result.excess)}) ficou como crédito seu na loja. Ele só é usado para quitar captações com o seu aceite, no portal.` : ''}\n\nAtenciosamente,\n${lodgeName}`,
       lodgeChannels,
     ).catch(() => null);
     // Fica no histórico de mensagens: falha de envio não derruba a baixa, mas precisa ser visível.
@@ -388,5 +407,5 @@ export async function POST(request: Request) {
     }
   }
 
-  return NextResponse.json({ item: payment, ...(asaasWarning ? { asaasWarning } : {}) });
+  return NextResponse.json({ item: payment, ...(result.excess > 0 ? { creditCreated: result.excess } : {}), ...(asaasWarning ? { asaasWarning } : {}) });
 }

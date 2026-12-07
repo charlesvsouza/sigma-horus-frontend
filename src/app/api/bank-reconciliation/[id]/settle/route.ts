@@ -17,7 +17,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const bankAccountId = String(body?.bankAccountId ?? '').trim();
   if (!accountId || !bankAccountId) return NextResponse.json({ error: 'Escolha a cobrança e a conta que recebeu o crédito.' }, { status: 400 });
 
-  const result = await settleFromBankLine(String(lodgeId), String(session.user.id), { bankTxId: id, accountId, bankAccountId });
-  if (!result.ok) return NextResponse.json({ error: result.error }, { status: result.status });
-  return NextResponse.json({ ok: true, paymentId: result.paymentId });
+  const result = await settleFromBankLine(String(lodgeId), String(session.user.id), { bankTxId: id, accountId, bankAccountId, excessAsCredit: body?.excessAsCredit === true });
+  if (!result.ok) return NextResponse.json({ error: result.error, ...(result.code ? { code: result.code } : {}) }, { status: result.status });
+  return NextResponse.json({ ok: true, paymentId: result.paymentId, creditCreated: result.creditCreated });
 }

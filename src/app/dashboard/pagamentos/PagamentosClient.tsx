@@ -56,7 +56,7 @@ function accountDetailLine(a: AccountOption): string {
 
 const foldText = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-const EMPTY_FORM = { accountId: '', memberId: '', bankAccountId: '', amount: '', lateCharge: '', paidAt: '', method: 'manual', settlementType: '', note: '', bankTransactionId: '' };
+const EMPTY_FORM = { accountId: '', memberId: '', bankAccountId: '', amount: '', lateCharge: '', paidAt: '', method: 'manual', settlementType: '', note: '', bankTransactionId: '', excessAsCredit: false };
 
 /** Formulário pronto para a baixa de uma conta (saldo, irmão, conta prevista); com aviso do portal, Pix na data do aviso. */
 function formFor(account: AccountOption, notice?: PaymentNotice | null) {
@@ -243,6 +243,10 @@ export default function PagamentosClient({ accounts, members, payments, financia
   const [proofKey, setProofKey] = useState(0);
   const chosenAccount = byId.get(form.accountId);
   const needsProof = chosenAccount?.type === 'PAYABLE' && !chosenAccount.hasReceipt;
+  // Recebido a maior de um irmão: o que passar do saldo pode virar crédito dele (usado depois, com o aceite dele).
+  const excessValue = chosenAccount?.type === 'RECEIVABLE' && chosenAccount.memberId && form.settlementType !== 'pre_opening'
+    ? Math.round((Number(form.amount || 0) - chosenAccount.balance) * 100) / 100
+    : 0;
 
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
@@ -279,6 +283,7 @@ export default function PagamentosClient({ accounts, members, payments, financia
           memberId: form.memberId || undefined,
           ...(proofRef ? { proofKey: proofRef.key, proofName: proofRef.name, proofType: proofRef.type } : {}),
           ...(confirmOutsideAsaas ? { confirmOutsideAsaas: true } : {}),
+          excessAsCredit: excessValue > 0 && form.excessAsCredit,
         }),
       });
 
@@ -292,7 +297,9 @@ export default function PagamentosClient({ accounts, members, payments, financia
         data = await response.json().catch(() => ({}));
       }
       if (response.ok) {
-        setMessage(data.asaasWarning ? { kind: 'error', text: data.asaasWarning } : { kind: 'ok', text: 'Pagamento registrado com sucesso.' });
+        setMessage(data.asaasWarning
+          ? { kind: 'error', text: data.asaasWarning }
+          : { kind: 'ok', text: data.creditCreated ? `Pagamento registrado. ${brl(data.creditCreated)} ficaram como crédito do irmão (veja em Créditos dos irmãos).` : 'Pagamento registrado com sucesso.' });
         setForm(EMPTY_FORM);
         setProofFile(null);
         setProofKey((k) => k + 1);
@@ -515,6 +522,12 @@ export default function PagamentosClient({ accounts, members, payments, financia
               </Field>
               <Field label="Valor">
                 <input type="number" inputMode="decimal" step="0.01" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} className={INPUT} required />
+                {excessValue > 0 ? (
+                  <label className="mt-2 flex items-start gap-2 rounded-lg border border-gold/30 bg-gold/5 px-3 py-2 text-xs text-sand">
+                    <input type="checkbox" checked={form.excessAsCredit} onChange={(event) => setForm({ ...form, excessAsCredit: event.target.checked })} className="mt-0.5 h-4 w-4 accent-gold" />
+                    <span>O valor passa do saldo em {brl(excessValue)}. <strong className="text-sand-light">Lançar o excedente como crédito do irmão</strong> — a conta é quitada pelo saldo e o resto fica guardado para quitar captações futuras, com o aceite dele.</span>
+                  </label>
+                ) : null}
               </Field>
               <Field label="Multa e juros recebidos (opcional)">
                 <input type="number" inputMode="decimal" step="0.01" min="0" value={form.lateCharge} onChange={(event) => setForm({ ...form, lateCharge: event.target.value })} className={INPUT} placeholder="0,00" />

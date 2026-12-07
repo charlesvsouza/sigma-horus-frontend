@@ -1,3 +1,6 @@
+import { excessOver } from '@/lib/member-credit';
+import { brl } from '@/lib/currency';
+import { createCreditEntry } from '@/lib/member-credit-server';
 import type { Prisma } from '@/generated/prisma/client';
 import { logAudit } from '@/lib/audit';
 import { isPlainAccount, syncPlainAccountStatus } from '@/lib/account-status';
@@ -93,11 +96,11 @@ export async function settleAgreementFromBankLine(
       lodgeId, userId, action: 'CREATE', entity: 'payment', entityId: r.paymentIds[0],
       metadata: { source: 'bank-statement-agreement', bankTxId: tx.id, memberId: input.memberId, amount: round2(Number(tx.amount)) },
     });
-    return { ok: true, paymentId: r.paymentIds[0] };
+    return { ok: true, paymentId: r.paymentIds[0], creditCreated: 0 };
   });
 }
 
-export type BankSettleResult = { ok: true; paymentId: string } | { ok: false; status: number; error: string };
+export type BankSettleResult = { ok: true; paymentId: string; /** Valor que passou do saldo e virou crédito do irmão. */ creditCreated: number } | { ok: false; status: number; error: string; code?: string };
 
 /**
  * Dá baixa na cobrança escolhida com o valor do crédito do extrato e já concilia a linha. A Tesouraria
@@ -107,7 +110,7 @@ export type BankSettleResult = { ok: true; paymentId: string } | { ok: false; st
 export async function settleFromBankLine(
   lodgeId: string,
   userId: string,
-  input: { bankTxId: string; accountId: string; bankAccountId: string },
+  input: { bankTxId: string; accountId: string; bankAccountId: string; /** O que passar do saldo vira crédito do irmão. */ excessAsCredit?: boolean },
 ): Promise<BankSettleResult> {
   return withTenant(lodgeId, async (db): Promise<BankSettleResult> => {
     await lockKey(db, `bank-line:${input.bankTxId}`);
@@ -140,11 +143,21 @@ export async function settleFromBankLine(
     const balance = remainingAmount(Number(account.amount), Number(paidAgg._sum.amount ?? 0));
     const amount = round2(Number(tx.amount));
     if (balance <= 0) return { ok: false, status: 409, error: 'Esta cobrança já está quitada.' };
-    if (amount > balance + 0.005) return { ok: false, status: 400, error: 'O crédito é maior que o saldo da cobrança: escolha outra ou lance o excedente à parte.' };
+    let payAmount = amount;
+    let excess = 0;
+    if (amount > balance + 0.005) {
+      if (!input.excessAsCredit || !account.memberId || account.isMemberCredit) {
+        return account.memberId
+          ? { ok: false, status: 400, code: 'EXCESS', error: `O valor da linha passa do saldo da cobrança em ${brl(excessOver(amount, balance))}. O excedente pode virar crédito do irmão.` }
+          : { ok: false, status: 400, error: 'O crédito é maior que o saldo da cobrança: escolha outra ou lance o excedente à parte.' };
+      }
+      excess = excessOver(amount, balance);
+      payAmount = balance;
+    }
 
     const payment = await db.payment.create({
       data: {
-        lodgeId, accountId: account.id, memberId: account.memberId, bankAccountId: bank.id, amount, paidAt,
+        lodgeId, accountId: account.id, memberId: account.memberId, bankAccountId: bank.id, amount: payAmount, paidAt,
         method: /pix/i.test(tx.description) ? 'pix' : 'transfer',
         settlementType: 'bank_statement',
         note: `Baixa assistida pelo extrato bancário: "${tx.description.slice(0, 120)}"`,
@@ -153,6 +166,14 @@ export async function settleFromBankLine(
     });
 
     await autoSignReceipt(db, lodgeId, payment.id, userId);
+    // Excedente: entrada de crédito do irmão no mesmo banco e data (a linha do extrato fica ligada à baixa da cobrança).
+    if (excess > 0 && account.memberId) {
+      await createCreditEntry(db, {
+        lodgeId, memberId: account.memberId, amount: excess, paidAt, bankAccountId: bank.id, origin: 'overpayment',
+        note: `excedente da linha do extrato "${tx.description.slice(0, 80)}" (cobrança "${account.title}")`,
+        method: /pix/i.test(tx.description) ? 'pix' : 'transfer', settlementType: 'bank_statement', userId,
+      });
+    }
 
     // Mesmas regras da baixa manual (api/payments): quita a conta e as cobranças dela, e ressincroniza o bloqueio.
     if (account.memberId) {
@@ -168,8 +189,8 @@ export async function settleFromBankLine(
     await db.bankTransaction.update({ where: { id: tx.id }, data: { status: 'matched', matchedPaymentId: payment.id } });
     await logAudit(db, {
       lodgeId, userId, action: 'CREATE', entity: 'payment', entityId: payment.id,
-      metadata: { source: 'bank-statement', bankTxId: tx.id, accountId: account.id, amount },
+      metadata: { source: 'bank-statement', bankTxId: tx.id, accountId: account.id, amount: payAmount, ...(excess > 0 ? { excessAsCredit: excess } : {}) },
     });
-    return { ok: true, paymentId: payment.id };
+    return { ok: true, paymentId: payment.id, creditCreated: excess };
   });
 }

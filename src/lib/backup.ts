@@ -74,6 +74,8 @@ export const BACKUP_MODELS = [
   'campaignDonation',
   'campaignFile', // depois de campaign (documentos do pedido)
   'lodgeEventParticipant', // depois de lodgeEvent, member e account (adesão do irmão ao evento)
+  'memberCreditRequest', // depois de member (pedido de uso do crédito do irmão)
+  'memberCreditRequestItem', // depois de memberCreditRequest, account e payment
   'rolePermission',
   'subscription',
   'auditLog',

@@ -156,6 +156,8 @@ model Lodge {
   hospitalityRequestFiles HospitalityRequestFile[]
   lodgeEvents        LodgeEvent[]
   lodgeEventParticipants LodgeEventParticipant[]
+  memberCreditRequests MemberCreditRequest[]
+  memberCreditRequestItems MemberCreditRequestItem[]
   bankIntegrations        BankIntegration[]
   expenseApprovals   ExpenseApproval[]
   ledgerCheckpoints  LedgerCheckpoint[]
@@ -271,6 +273,7 @@ model Member {
   restrictions       MemberRestriction[]
   reimbursements     Reimbursement[]
   eventParticipations LodgeEventParticipant[]
+  creditRequests MemberCreditRequest[]
   @@index([lodgeId])
 }
 
@@ -417,6 +420,7 @@ model Account {
   sessionDate    DateTime? // Tronco de uma sessão que não está cadastrada no sistema (sessão antiga): só o dia em que ocorreu
   degreeFeePlanId String? // cota de um plano de taxa de grau (iniciação/elevação/exaltação)
   eventId        String?  // evento da loja (Hospitalaria → Eventos): cota de irmão, gasto ou outra receita do evento
+  isMemberCredit Boolean  @default(false) // crédito do irmão (adiantamento/pagamento a maior): entrada de caixa que vira saldo a usar
   type           String   // RECEIVABLE | PAYABLE
   title          String
   amount         Float
@@ -446,7 +450,9 @@ model Account {
   invoices     Invoice[]
   expenseApprovals ExpenseApproval[]
   materialLoans MaterialLoan[]
+  creditRequestItems MemberCreditRequestItem[]
 
+  @@index([lodgeId, isMemberCredit])
   @@index([chartAccountId])
   @@index([counterpartyId])
   @@index([bankAccountId])
@@ -549,6 +555,7 @@ model Payment {
   bankTransactions BankTransaction[]
   receiptSignature PaymentReceiptSignature?
   troncoIntake TroncoIntake?
+  creditRequestItem MemberCreditRequestItem?
 
   @@index([bankAccountId])
   @@index([lodgeId])
@@ -1741,4 +1748,50 @@ model ErrorEvent {
   resolvedAt    DateTime? @db.Timestamptz(3)
 
   @@index([lastSeenAt])
+}
+
+// Pedido da Tesouraria para quitar captações com o crédito do irmão. Só se conclui com o aceite do
+// próprio irmão no portal; sem resposta em 15 dias, expira (decisão do dono, 07/12/2026).
+model MemberCreditRequest {
+  id              String    @id @default(cuid())
+  lodgeId         String
+  memberId        String
+  status          String    @default("pending") // pending | accepted | declined | expired | canceled
+  total           Float
+  note            String?
+  requestedById   String?
+  requestedByName String?
+  expiresAt       DateTime
+  decidedAt       DateTime?
+  decidedByUserId String?
+  decisionIp      String?
+  declineReason   String?
+  canceledById    String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  lodge  Lodge                     @relation(fields: [lodgeId], references: [id], onDelete: Cascade)
+  member Member                    @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  items  MemberCreditRequestItem[]
+
+  @@index([lodgeId, memberId])
+  @@index([lodgeId, status])
+}
+
+model MemberCreditRequestItem {
+  id        String   @id @default(cuid())
+  lodgeId   String
+  requestId String
+  accountId String
+  amount    Float
+  paymentId String?  @unique // baixa criada no aceite (settlementType member_credit)
+  createdAt DateTime @default(now())
+
+  lodge   Lodge               @relation(fields: [lodgeId], references: [id], onDelete: Cascade)
+  request MemberCreditRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  account Account             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  payment Payment?            @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([lodgeId, requestId])
+  @@index([accountId])
 }

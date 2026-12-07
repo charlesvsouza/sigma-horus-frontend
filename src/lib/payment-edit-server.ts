@@ -14,7 +14,7 @@ import { syncMemberBlock } from '@/lib/member-block-sync';
 import { mainPaymentIdFromMarker } from '@/lib/late-charge';
 import { autoSignReceipt } from '@/lib/receipt-signature-server';
 import { brl } from '@/lib/currency';
-import { isPreOpening, type SettlementType } from '@/lib/settlement-type';
+import { isMemberCreditUse, isPreOpening, type SettlementType } from '@/lib/settlement-type';
 
 type Db = Prisma.TransactionClient;
 
@@ -54,6 +54,11 @@ export async function editPayment(
   if (mainPaymentIdFromMarker(payment.account.description)) {
     return { ok: false, status: 409, error: 'Multa e juros lançados junto com uma baixa: estorne a baixa principal (leva o acréscimo junto) e lance de novo.' };
   }
+
+  // Crédito do irmão: a entrada se desfaz em "Créditos dos irmãos"; o uso (aceito pelo irmão) só se estorna.
+  if (payment.account.isMemberCredit) return { ok: false, status: 409, error: 'Esta é a entrada de um crédito do irmão: ajuste em Créditos dos irmãos (desfazer e registrar de novo).' };
+  if (isMemberCreditUse(payment.settlementType)) return { ok: false, status: 409, error: 'Baixa feita com crédito do irmão, com o aceite dele: não se edita. Estorne (o valor volta ao crédito) e peça de novo.' };
+  if (patch.settlementType !== undefined && isMemberCreditUse(patch.settlementType)) return { ok: false, status: 409, error: 'Baixa com crédito do irmão só pelo pedido em Créditos dos irmãos, com o aceite dele.' };
 
   // "Pago antes da abertura": não passa pelo caixa, então não ganha banco nem troca de tipo (e nenhum outro vira este tipo por edição).
   const wasPreOpening = isPreOpening(payment.settlementType);
