@@ -2,19 +2,43 @@ import { round2 } from '@/lib/money';
 
 // Modo de recebimento das cobranças — escolha da PRÓPRIA loja (não do sistema):
 //  - "lodge": a loja recebe direto na sua conta (chave Pix / TED), baixa manual ou por extrato;
-//  - "asaas": recebe pelo Asaas, que repassa (manualmente) para a conta corrente da loja.
+//  - "asaas": recebe pelo Asaas, que repassa (manualmente) para a conta corrente da loja;
+//  - "bank": o banco da loja emite a cobrança pela API (Itaú ou outro banco do catálogo, Pix padrão
+//    Bacen). O dinheiro cai direto na conta da loja e a baixa é automática (consulta ao banco).
 // O dinheiro é sempre lançado na conta corrente da loja — nunca numa "conta" do Asaas.
 
-export type CollectionMode = 'lodge' | 'asaas';
-export const COLLECTION_MODES: CollectionMode[] = ['lodge', 'asaas'];
+export type CollectionMode = 'lodge' | 'asaas' | 'bank';
+export const COLLECTION_MODES: CollectionMode[] = ['lodge', 'asaas', 'bank'];
 
 export function normalizeCollectionMode(v: unknown): CollectionMode {
-  return v === 'asaas' ? 'asaas' : 'lodge';
+  return v === 'asaas' || v === 'bank' ? v : 'lodge';
 }
 
-export function isAsaasMode(lodge: { collectionMode?: string | null } | null | undefined): boolean {
+type ModeHolder = { collectionMode?: string | null } | null | undefined;
+
+/** Só o Asaas (tarifa, repasse manual, webhook, cartão de taxa de grau). */
+export function isAsaasMode(lodge: ModeHolder): boolean {
   return normalizeCollectionMode(lodge?.collectionMode) === 'asaas';
 }
+
+/** Cobrança emitida pela API do banco da loja. */
+export function isBankMode(lodge: ModeHolder): boolean {
+  return normalizeCollectionMode(lodge?.collectionMode) === 'bank';
+}
+
+/**
+ * Há um provedor que emite a cobrança e dá a baixa sozinho (Asaas ou banco). É o que decide
+ * "não precisa de comprovante", "o irmão paga pelo portal", "WhatsApp com chave da loja só no Modo Loja".
+ */
+export function isProviderMode(lodge: ModeHolder): boolean {
+  return normalizeCollectionMode(lodge?.collectionMode) !== 'lodge';
+}
+
+export const COLLECTION_MODE_LABEL: Record<CollectionMode, string> = {
+  lodge: 'Modo Loja',
+  asaas: 'Modo Asaas',
+  bank: 'Modo Banco',
+};
 
 // Cartão fica FORA do Modo Asaas: a API do Asaas não permite excluir o cartão por cobrança
 // ("UNDEFINED" deixa o pagador escolher qualquer método habilitado na conta), então a
@@ -56,7 +80,7 @@ export function portalPayUrl(appUrl: string | undefined = process.env.NEXT_PUBLI
 }
 
 /**
- * Frase "como pagar" para lembretes de cobrança: no Modo Asaas, o link da cobrança emitida; no Modo Loja,
+ * Frase "como pagar" para lembretes de cobrança: no Modo Asaas/Banco, o link da cobrança emitida; no Modo Loja,
  * a chave Pix/dados bancários da loja. Em ambos, o portal — onde o irmão paga qualquer pendência (no Modo
  * Loja, só se houver chave Pix para gerar o QR). Vazia quando não há nada a informar.
  */
@@ -67,7 +91,7 @@ export function payHint(
 ): string {
   const portal = portalPayUrl(appUrl);
   if (invoice.asaasInvoiceUrl) return ` Pague pelo link: ${invoice.asaasInvoiceUrl} ou pelo seu portal: ${portal}.`;
-  if (isAsaasMode(lodge)) return ` Pague pelo seu portal: ${portal}.`;
+  if (isProviderMode(lodge)) return ` Pague pelo seu portal: ${portal}.`;
   const ins = paymentInstructions(lodge);
   const viaPortal = lodge?.pixKey?.trim() ? ` Ou pague pelo seu portal: ${portal}.` : '';
   return ins ? ` Como pagar — ${ins.replace(/\n/g, ' | ')}.${viaPortal}` : '';

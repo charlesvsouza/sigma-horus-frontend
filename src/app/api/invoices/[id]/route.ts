@@ -2,6 +2,7 @@ import { auth } from '@/lib/auth';
 import { logAudit } from '@/lib/audit';
 import { withTenant } from '@/lib/prisma';
 import { requireLodgeAccess } from '@/lib/rbac';
+import { eventQuotaAccess } from '@/lib/event-charge-access';
 import { syncMemberBlock } from '@/lib/member-block-sync';
 import { NextResponse } from 'next/server';
 
@@ -13,10 +14,10 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const role = session?.user?.role;
   if (!lodgeId) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-  const access = await requireLodgeAccess(String(lodgeId), role, 'accounts', 'write');
-  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
-
   const { id } = await params;
+  // Cota de evento: Administrador e Venerável também cancelam (lib/event-charge-access).
+  const access = await eventQuotaAccess(String(lodgeId), role, [id], await requireLodgeAccess(String(lodgeId), role, 'accounts', 'write'));
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
 
   const result = await withTenant(String(lodgeId), async (db) => {
     const invoice = await db.invoice.findFirst({ where: { id, lodgeId: String(lodgeId) } });

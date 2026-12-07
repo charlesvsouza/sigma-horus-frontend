@@ -94,7 +94,7 @@ export default function ItauIntegration() {
   const bancoAtual = bancos.find((b) => b.id === form.provider) ?? bancos[0] ?? null;
 
   return (
-    <section className="mt-4 rounded-xl border border-white/6 bg-sigma-card p-6">
+    <section className="rounded-xl border border-white/6 bg-sigma-card p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-base font-semibold text-sand-light">Cobrança pelo banco{bancoAtual ? ` (${bancoAtual.label})` : ''}</h2>

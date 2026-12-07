@@ -1,6 +1,6 @@
 import { auth } from '@/lib/auth';
 import { invoiceOpenBalance } from '@/lib/charge-notice';
-import { isAsaasMode } from '@/lib/collection';
+import { isAsaasMode, isProviderMode } from '@/lib/collection';
 import { submitPaymentNotice } from '@/lib/payment-notice-server';
 import { PAYMENT_NOTICE_ENTITY, PAYMENT_NOTICE_REJECT_ENTITY, withoutRejected } from '@/lib/portal-dues';
 import { CLOSED_INVOICE_STATUSES } from '@/lib/portal-invoice';
@@ -54,7 +54,7 @@ async function load(id: string) {
 
   const { invoice, lodge, last } = data;
   if (!invoice) return { ok: false as const, res: NextResponse.json({ error: 'Cobrança não encontrada.' }, { status: 404 }) };
-  if (isAsaasMode(lodge)) return { ok: false as const, res: NextResponse.json({ error: 'No Modo Asaas a baixa é automática — não é preciso registrar comprovante.' }, { status: 409 }) };
+  if (isProviderMode(lodge)) return { ok: false as const, res: NextResponse.json({ error: `No ${isAsaasMode(lodge) ? 'Modo Asaas' : 'Modo Banco'} a baixa é automática — não é preciso registrar comprovante.` }, { status: 409 }) };
   if (CLOSED_INVOICE_STATUSES.includes(invoice.status)) return { ok: false as const, res: NextResponse.json({ error: 'Esta cobrança já está paga ou cancelada.' }, { status: 409 }) };
   if (!invoice.member) return { ok: false as const, res: NextResponse.json({ error: 'Vincule a cobrança a um irmão para registrar o comprovante.' }, { status: 400 }) };
   // Cobrança em massa antiga (conta compartilhada, sem irmão): o aviso é por conta — não dá para atribuir.

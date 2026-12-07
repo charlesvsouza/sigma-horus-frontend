@@ -20,7 +20,7 @@ import {
   Landmark, ArrowLeftRight, Upload, Repeat, Archive, FileSpreadsheet, NotebookText, UserCheck,
   Scale, ListTree, Users2, Images, LayoutGrid, UsersRound, PencilLine,
   ArrowDownToLine, ArrowUpFromLine, HandCoins, Banknote, Percent, type LucideIcon,
-  History, BadgeCheck, Stamp, BookUser, ShieldCheck, UserPlus, Award, UserRoundSearch, GraduationCap, Handshake,
+  History, BadgeCheck, Stamp, BookUser, ShieldCheck, UserPlus, Award, UserRoundSearch, GraduationCap, Handshake, CalendarHeart,
 } from 'lucide-react';
 
 interface NavItem { href: string; label: string; badge?: NavBadge | null; }
@@ -34,10 +34,16 @@ function allItems(g: NavGroup): NavItem[] {
   return [...g.items, ...g.subgroups.flatMap((sg) => sg.items)];
 }
 
+// Telas que o menu alcança por outro endereço (o "Painel de cobrança" abre o painel do provedor da loja).
+const MENU_ALIASES: Record<string, string[]> = {
+  '/dashboard/painel-cobranca': ['/dashboard/asaas', '/dashboard/banco'],
+};
+
 // A tela atual pertence a este endereço do menu? (igual, ou uma tela filha dele)
 function isActiveHref(pathname: string | null, href: string): boolean {
   if (!pathname) return false;
   if (pathname === href) return true;
+  if (MENU_ALIASES[href]?.some((alias) => pathname === alias || pathname.startsWith(`${alias}/`))) return true;
   return href !== '/dashboard' && pathname.startsWith(`${href}/`);
 }
 
@@ -87,7 +93,9 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/dashboard/contas': Wallet,
   '/dashboard/contas/lancamento': PencilLine,
   '/dashboard/cobrancas': ReceiptText,
+  '/dashboard/painel-cobranca': Landmark,
   '/dashboard/asaas': Landmark,
+  '/dashboard/banco': Landmark,
   '/dashboard/pagamentos': CreditCard,
   '/dashboard/transferencias': Repeat,
   '/dashboard/extratos': NotebookText,
@@ -119,6 +127,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   '/dashboard/comunicacao': MessageSquare,
   '/dashboard/hospitalaria/irmaos': Contact,
   '/dashboard/hospitalaria/campanhas': HeartHandshake,
+  '/dashboard/hospitalaria/eventos': CalendarHeart,
   '/dashboard/hospitalaria/fundos': PiggyBank,
   '/dashboard/portal/hospitalaria': HeartHandshake,
   '/dashboard/configuracoes': Settings,
@@ -155,9 +164,10 @@ const ROLE_LABEL: Record<string, string> = {
 const SEGMENT_LABELS: Record<string, string> = {
   configuracoes: 'Configurações da loja', relatorios: 'Relatórios', resumo: 'Resumo financeiro', hospitalaria: 'Hospitalaria',
   sessoes: 'Sessões', contrato: 'Contrato', 'taxas-de-grau': 'Taxas de grau', acordos: 'Acordos', usuarios: 'Usuários & acessos', 'minha-conta': 'Minha conta', permissoes: 'Permissões', 'importar-financeiro': 'Importar backup financeiro',
-  fechamento: 'Fechamento', irmaos: 'Irmãos', campanhas: 'Campanhas', tarifas: 'Tarifas de cobrança (Asaas)', fundos: 'Fundos (Tronco e Doações)', portal: 'Meu portal', secretaria: 'Secretaria',
+  fechamento: 'Fechamento', irmaos: 'Irmãos', campanhas: 'Campanhas', eventos: 'Eventos', tarifas: 'Tarifas de cobrança (Asaas)', fundos: 'Fundos (Tronco e Doações)', portal: 'Meu portal', secretaria: 'Secretaria',
   inadimplencia: 'Inadimplência (Art. 002)', balancetes: 'Balancetes periódicos', categorias: 'Razão por categoria', 'historico-pagamentos': 'Histórico de pagamentos', historico: 'Meu histórico de pagamentos', 'declaracao-regularidade': 'Declaração de regularidade', declaracao: 'Declaração de regularidade',
   'fluxo-caixa': 'Fluxo de caixa projetado', orcamento: 'Orçamento anual',
+  'painel-cobranca': 'Painel de cobrança', asaas: 'Painel do Asaas', banco: 'Painel do banco',
   patrimonio: 'Patrimônio', 'conciliacao-bancaria': 'Conciliação bancária', conferencia: 'Conferência com o banco',
   completo: 'Relatório completo', balanco: 'Balanço Financeiro', balancete: 'Balancete de Verificação',
   'receitas-despesas': 'Receitas × Despesas', 'livro-caixa': 'Livro Caixa', cobrancas: 'Cobranças',
@@ -180,8 +190,7 @@ export default function DashboardShell({ groups, extraCommands = [], lodgeName, 
   // Categoria da rota atual: abre por padrão no acordeão.
   const activeCategory = useMemo(() => {
     for (const g of groups) for (const it of allItems(g)) {
-      if (pathname === it.href) return g.category;
-      if (it.href !== '/dashboard' && pathname?.startsWith(`${it.href}/`)) return g.category;
+      if (isActiveHref(pathname, it.href)) return g.category;
     }
     return groups[0]?.category ?? null;
   }, [groups, pathname]);

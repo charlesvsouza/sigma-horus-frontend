@@ -78,6 +78,8 @@ export async function POST(request: Request) {
   const bankAccountId = body?.bankAccountId ? String(body.bankAccountId) : null;
   const isDues = Boolean(body?.isDues);
   const troncoSessionId = body?.sessionId ? String(body.sessionId) : null;
+  // Evento da loja (Hospitalaria → Eventos): gasto ou receita lançado direto do evento.
+  const eventId = body?.eventId ? String(body.eventId) : null;
   const troncoSessionDate = body?.sessionDate ? String(body.sessionDate) : null;
   const troncoSource = isTroncoSource(body?.troncoSource) ? body.troncoSource : undefined;
   const paidAt = body?.paidAt ? new Date(body.paidAt) : todayBR();
@@ -108,6 +110,11 @@ export async function POST(request: Request) {
     if (type === 'RECEIVABLE' && memberId) {
       const blockedError = await blockedMemberError(db, String(lodgeId), memberId);
       if (blockedError) return { blockedError } as const;
+    }
+
+    if (eventId) {
+      const ev = await db.lodgeEvent.findFirst({ where: { id: eventId, lodgeId: String(lodgeId) }, select: { status: true } });
+      if (!ev || ev.status !== 'open') return { eventError: true } as const;
     }
 
     // Garante que o plano de contas informado pertence à loja.
@@ -178,6 +185,7 @@ export async function POST(request: Request) {
         bankAccountId: validBankAccountId,
         isDues: isDues || chartIsDues,
         approvalStatus,
+        eventId,
       },
       include: {
         member: { select: { id: true, name: true } },
@@ -220,6 +228,10 @@ export async function POST(request: Request) {
 
   if ('troncoError' in result) {
     return NextResponse.json({ error: result.troncoError }, { status: 400 });
+  }
+
+  if ('eventError' in result) {
+    return NextResponse.json({ error: 'Evento não encontrado ou já encerrado.' }, { status: 409 });
   }
 
   if ('invalidMember' in result) {

@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button, FilePicker, inputClass, Toast } from '@/components/ui';
 import { brl } from '@/lib/currency';
+import EventosPrestacao from './EventosPrestacao';
 
 interface CampaignItem {
   id: string;
@@ -344,6 +345,8 @@ export default function HospitalariaPortalPage() {
             </div>
           </section>
         ) : null}
+
+        <EventosPrestacao />
 
         <section className="rounded-xl border border-white/6 bg-sigma-card p-6">
           <h2 className="text-base font-semibold text-sand-light">Campanhas ativas</h2>

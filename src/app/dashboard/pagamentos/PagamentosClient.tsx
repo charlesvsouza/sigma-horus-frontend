@@ -90,8 +90,9 @@ interface PaymentItem {
   bankAccount?: { id: string; name: string; kind: string } | null;
 }
 
-export default function PagamentosClient({ accounts, members, payments, financialAccounts, notices = [], initialAccountId = null, currentUserId = null, topSlot = null, revenueCharts = [], asaasMode = false, canPreOpening = false }: {
-  asaasMode?: boolean;
+export default function PagamentosClient({ accounts, members, payments, financialAccounts, notices = [], initialAccountId = null, currentUserId = null, topSlot = null, revenueCharts = [], autoSettleBy = null, canPreOpening = false }: {
+  /** Quem dá a baixa sozinho ("Asaas" ou "banco"); null no Modo Loja. */
+  autoSettleBy?: string | null;
   canPreOpening?: boolean;
   revenueCharts?: { id: string; code: string; name: string }[]; topSlot?: React.ReactNode; accounts: AccountOption[]; members: MemberOption[]; payments: PaymentItem[]; financialAccounts: FinancialAccountOption[]; notices?: PaymentNotice[]; initialAccountId?: string | null; currentUserId?: string | null }) {
   const router = useRouter();
@@ -535,7 +536,7 @@ export default function PagamentosClient({ accounts, members, payments, financia
                   <option value="">Selecione…</option>
                   {SELECTABLE_SETTLEMENTS.filter((t) => t !== 'pre_opening' || (canPreOpening && byId.get(form.accountId)?.type === 'RECEIVABLE')).map((t) => <option key={t} value={t}>{SETTLEMENT_LABEL[t]}</option>)}
                 </select>
-                <span className="mt-1 block text-xs text-sand-dark">{asaasMode ? 'A baixa automática do Asaas é registrada pelo próprio sistema; aqui entram os recebimentos conferidos por você ou fora do Asaas.' : 'No Modo Loja a baixa não é automática: diga como o recebimento foi confirmado.'}</span>
+                <span className="mt-1 block text-xs text-sand-dark">{autoSettleBy ? `A baixa automática do ${autoSettleBy} é registrada pelo próprio sistema; aqui entram os recebimentos conferidos por você ou fora do ${autoSettleBy}.` : 'No Modo Loja a baixa não é automática: diga como o recebimento foi confirmado.'}</span>
               </Field>
               {form.settlementType === 'pre_opening' ? (
                 <Field label="Conta bancária/caixa" className="md:col-span-2">

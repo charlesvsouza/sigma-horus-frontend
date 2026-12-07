@@ -5,7 +5,7 @@ import { getPayment } from '@/lib/asaas';
 import { fetchPixQr } from '@/lib/asaas-charge';
 import { buildLodgeAsaasConfig } from '@/lib/asaas-config';
 import { emitGroupCharge } from '@/lib/asaas-group-server';
-import { isAsaasMode, paymentInstructions } from '@/lib/collection';
+import { isAsaasMode, isProviderMode, paymentInstructions } from '@/lib/collection';
 import { round2, sumMoney } from '@/lib/money';
 import { lateChargeConfig, pixAmount } from '@/lib/late-charge';
 import { buildPixPayload } from '@/lib/pix';
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
   const total = sumMoney(items.map((i) => i.balance));
 
   // ── Modo Loja ────────────────────────────────────────────────────────────
-  if (!isAsaasMode(lodge)) {
+  if (!isProviderMode(lodge)) {
     if (!lodge.pixKey?.trim()) {
       return NextResponse.json({ error: 'A loja ainda não cadastrou a chave Pix. Fale com a Tesouraria para saber como pagar.' }, { status: 409 });
     }
@@ -80,6 +80,11 @@ export async function POST(request: Request) {
     const pixCopyPaste = buildPixPayload({ key: lodge.pixKey, name: lodge.tradeName || lodge.name, city: lodge.city, amount: pixTotal, txid: items[0].account.id });
     const qrImage = await QRCode.toDataURL(pixCopyPaste, { margin: 1, width: 280, errorCorrectionLevel: 'M' });
     return NextResponse.json({ mode: 'lodge', amount: pixTotal, principal: total, lateCharge, pixCopyPaste, qrImage, instructions: paymentInstructions(lodge), accountIds });
+  }
+
+  // ── Modo Banco: o Pix do banco é um por cobrança (a baixa automática confere cobrança a cobrança).
+  if (!isAsaasMode(lodge)) {
+    return NextResponse.json({ error: 'Nesta loja o Pix é gerado pelo banco, uma conta por vez. Use o botão Pagar de cada conta.' }, { status: 409 });
   }
 
   // ── Modo Asaas ───────────────────────────────────────────────────────────

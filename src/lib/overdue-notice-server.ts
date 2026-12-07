@@ -1,4 +1,4 @@
-import { isAsaasMode, paymentInstructions, portalPayUrl } from '@/lib/collection';
+import { isProviderMode, paymentInstructions, portalPayUrl } from '@/lib/collection';
 import { lateChargeConfig } from '@/lib/late-charge';
 import { buildLodgeChannels, LODGE_MESSAGING_SELECT } from '@/lib/lodge-channels';
 import { channelsAvailable, dispatch, type LodgeChannels, type SendResult } from '@/lib/messaging';
@@ -62,10 +62,10 @@ export async function loadOverdueNotices(lodgeId: string, memberIds: string[] | 
   if (!data.lodge) return null;
   const { lodge, rows, logs, people, wanted } = data;
 
-  const asaasMode = isAsaasMode(lodge);
+  const providerMode = isProviderMode(lodge); // Asaas ou banco: o irmão paga pelo portal
   const pixKey = lodge.pixKey?.trim() || null;
-  const portalUrl = asaasMode || pixKey ? portalPayUrl() : null;
-  const instructions = asaasMode ? null : paymentInstructions(lodge);
+  const portalUrl = providerMode || pixKey ? portalPayUrl() : null;
+  const instructions = providerMode ? null : paymentInstructions(lodge);
   const lateCfg = lateChargeConfig(lodge);
   const hasLateFees = Boolean(lateCfg.feePercent || lateCfg.interestPercentMonth);
   const lodgeName = lodge.tradeName || lodge.name || 'Loja';

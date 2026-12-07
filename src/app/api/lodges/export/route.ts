@@ -64,7 +64,7 @@ export async function GET() {
     const [
       financialAccounts, accountTransfers, counterparties, hospitalityRequests,
       materials, materialLoans, materialIncidents, venerableGalleryEntries,
-      visitors, sessionVisitors, candidateProcesses, candidateInquirers, degreeFeePlans, memberBlocks, memberBlockItems, sessionMinutes, memberBlockSignatures, memberRestrictions, reimbursements, reimbursementFiles, expenseApprovals, ledgerCheckpoints, ledgerRectifications,
+      visitors, sessionVisitors, candidateProcesses, candidateInquirers, degreeFeePlans, memberBlocks, memberBlockItems, sessionMinutes, memberBlockSignatures, memberRestrictions, reimbursements, reimbursementFiles, expenseApprovals, ledgerCheckpoints, ledgerRectifications, lodgeEvents, lodgeEventParticipants,
     ] = await Promise.all([
       db.financialAccount.findMany({ where: { lodgeId: id } }),
       db.accountTransfer.findMany({ where: { lodgeId: id } }),
@@ -89,6 +89,8 @@ export async function GET() {
       db.expenseApproval.findMany({ where: { lodgeId: id } }),
       db.ledgerCheckpoint.findMany({ where: { lodgeId: id } }),
       db.ledgerRectification.findMany({ where: { lodgeId: id } }),
+      db.lodgeEvent.findMany({ where: { lodgeId: id } }),
+      db.lodgeEventParticipant.findMany({ where: { lodgeId: id } }),
     ]);
 
     // Remove os campos de credenciais/segredos criptografados — sem valor pro
@@ -111,7 +113,7 @@ export async function GET() {
         campaigns, campaignDonations, rolePermissions, subscription, auditLogs,
         financialAccounts, accountTransfers, counterparties, hospitalityRequests,
         materials, materialLoans, materialIncidents, venerableGalleryEntries,
-        visitors, sessionVisitors, candidateProcesses, candidateInquirers, degreeFeePlans, memberBlocks, memberBlockItems, sessionMinutes, memberBlockSignatures, memberRestrictions, reimbursements, reimbursementFiles, expenseApprovals, ledgerCheckpoints, ledgerRectifications,
+        visitors, sessionVisitors, candidateProcesses, candidateInquirers, degreeFeePlans, memberBlocks, memberBlockItems, sessionMinutes, memberBlockSignatures, memberRestrictions, reimbursements, reimbursementFiles, expenseApprovals, ledgerCheckpoints, ledgerRectifications, lodgeEvents, lodgeEventParticipants,
       },
     };
   }, { timeoutMs: 45_000 });

@@ -5,8 +5,12 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Alert, Button, inputClass } from '@/components/ui';
 
+type Mode = 'lodge' | 'asaas' | 'bank';
+
 export interface CollectionProps {
-  mode: 'lodge' | 'asaas';
+  mode: Mode;
+  /** Banco conectado em Integrações (null = nenhum). `ready` = validado e ativo. */
+  bank: { label: string; ready: boolean; boleto: boolean; settlementAccountId: string } | null;
   settlementAccountId: string;
   billingType: 'PIX' | 'BOLETO';
   /** Emissão automática no Asaas das cobranças que vencem nos próximos dias. */
@@ -21,7 +25,7 @@ export interface CollectionProps {
 const digits = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '').replace(/^0+/, '');
 const norm = (v: string | null | undefined) => (v ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
 
-function Option({ value, current, onSelect, title, children }: { value: 'lodge' | 'asaas'; current: 'lodge' | 'asaas'; onSelect: (v: 'lodge' | 'asaas') => void; title: string; children: React.ReactNode }) {
+function Option({ value, current, onSelect, title, children }: { value: Mode; current: Mode; onSelect: (v: Mode) => void; title: string; children: React.ReactNode }) {
   return (
     <label className={`block cursor-pointer rounded-lg border p-4 transition-colors ${current === value ? 'border-gold/60 bg-gold/5' : 'border-white/8 hover:border-white/20'}`}>
       <span className="flex items-center gap-3">
@@ -33,12 +37,17 @@ function Option({ value, current, onSelect, title, children }: { value: 'lodge' 
   );
 }
 
-// "Recebimento das cobranças": a loja escolhe como recebe — direto na sua conta (Modo Loja)
-// ou pelo Asaas (Modo Asaas). O dinheiro sempre é lançado na conta corrente da loja.
-export default function CollectionSettings({ mode: initialMode, settlementAccountId, billingType, autoEmit: initialAutoEmit, asaasConnected, hasPaymentData, accounts, lodgeBank }: CollectionProps) {
+// "Recebimento das cobranças": a loja escolhe como recebe — direto na sua conta (Modo Loja),
+// pelo Asaas (Modo Asaas) ou pela API do seu banco (Modo Banco). O dinheiro sempre é lançado na conta corrente da loja.
+export default function CollectionSettings({ mode: initialMode, bank, settlementAccountId, billingType, autoEmit: initialAutoEmit, asaasConnected, hasPaymentData, accounts, lodgeBank }: CollectionProps) {
   const router = useRouter();
-  const [mode, setMode] = useState(initialMode);
-  const [settlement, setSettlement] = useState(settlementAccountId);
+  const [mode, setMode] = useState<Mode>(initialMode);
+  // Cada provedor tem a sua conta: a de repasse do Asaas e a onde caem os Pix do banco.
+  const [asaasSettlement, setAsaasSettlement] = useState(settlementAccountId);
+  const [bankSettlement, setBankSettlement] = useState(bank?.settlementAccountId ?? '');
+  const settlement = mode === 'bank' ? bankSettlement : asaasSettlement;
+  const setSettlement = mode === 'bank' ? setBankSettlement : setAsaasSettlement;
+  const initialSettlement = mode === 'bank' ? bank?.settlementAccountId ?? '' : settlementAccountId;
   const [billing, setBilling] = useState(billingType);
   const [autoEmit, setAutoEmit] = useState(initialAutoEmit);
   const [saving, setSaving] = useState(false);
@@ -55,7 +64,7 @@ export default function CollectionSettings({ mode: initialMode, settlementAccoun
     return diffs.length ? diffs : null;
   })();
 
-  const dirty = mode !== initialMode || settlement !== settlementAccountId || billing !== billingType || (mode === 'asaas' && autoEmit !== initialAutoEmit);
+  const dirty = mode !== initialMode || settlement !== initialSettlement || billing !== billingType || (mode === 'asaas' && autoEmit !== initialAutoEmit);
 
   async function save() {
     setSaving(true);
@@ -63,7 +72,7 @@ export default function CollectionSettings({ mode: initialMode, settlementAccoun
     const res = await fetch('/api/lodge/collection', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ collectionMode: mode, asaasSettlementAccountId: settlement || null, asaasBillingType: billing, asaasAutoEmit: mode === 'asaas' && autoEmit }),
+      body: JSON.stringify({ collectionMode: mode, settlementAccountId: settlement || null, asaasBillingType: billing, asaasAutoEmit: mode === 'asaas' && autoEmit }),
     });
     const data = await res.json().catch(() => ({}));
     setSaving(false);
@@ -71,7 +80,10 @@ export default function CollectionSettings({ mode: initialMode, settlementAccoun
       setMsg({ kind: 'error', text: data.error ?? 'Não foi possível salvar.' });
       return;
     }
-    const extra = data.openAsaasCharges > 0 ? ` Atenção: ${data.openAsaasCharges} cobrança(s) já emitida(s) no Asaas continuam valendo até serem pagas.` : '';
+    const extra = [
+      data.openAsaasCharges > 0 ? ` Atenção: ${data.openAsaasCharges} cobrança(s) já emitida(s) no Asaas continuam valendo até serem pagas.` : '',
+      data.openBankCharges > 0 ? ` ${data.openBankCharges} cobrança(s) já emitida(s) no banco continuam valendo e com baixa automática.` : '',
+    ].join('');
     setMsg({ kind: 'ok', text: `Modo de recebimento salvo.${extra}` });
     router.refresh();
   }
@@ -80,7 +92,7 @@ export default function CollectionSettings({ mode: initialMode, settlementAccoun
     <section className="rounded-xl border border-white/6 bg-sigma-card p-6">
       <h2 className="text-base font-semibold text-sand-light">Recebimento das cobranças</h2>
       <p className="mt-1 text-sm text-sand-dark">
-        Como a loja recebe as mensalidades e demais cobranças. É uma escolha da loja e pode ser mudada quando quiser (vale para as
+        Como a loja recebe as mensalidades, cotas de eventos e demais cobranças. É uma escolha da loja e pode ser mudada quando quiser (vale para as
         cobranças novas). Em qualquer modo, o valor é lançado na <strong>conta corrente da loja</strong>.
       </p>
 
@@ -99,17 +111,27 @@ export default function CollectionSettings({ mode: initialMode, settlementAccoun
             <span className="mt-1 block text-amber-300">O Asaas ainda não está conectado — conecte em <Link href="/dashboard/integracoes" className="underline">Integrações</Link>.</span>
           ) : null}
         </Option>
+        <Option value="bank" current={mode} onSelect={setMode} title={`Modo Banco — receber pelo banco da loja${bank ? ` (${bank.label})` : ''}`}>
+          O próprio banco da loja emite o <strong>Pix</strong> de cada cobrança pela API{bank?.boleto ? ' (o Itaú também emite boleto)' : ''}. O dinheiro cai
+          <strong> direto na conta da loja</strong>, sem intermediário, e o sistema consulta o banco e dá a baixa sozinho. A tarifa, se houver, é a do
+          contrato da loja com o banco.
+          {!bank ? (
+            <span className="mt-1 block text-amber-300">Nenhum banco conectado — conecte em <Link href="/dashboard/integracoes" className="underline">Integrações → Cobrança pelo banco</Link>.</span>
+          ) : !bank.ready ? (
+            <span className="mt-1 block text-amber-300">A integração com o {bank.label} ainda não está validada — confira em <Link href="/dashboard/integracoes" className="underline">Integrações</Link>.</span>
+          ) : null}
+        </Option>
       </div>
 
-      {mode === 'asaas' ? (
+      {mode !== 'lodge' ? (
         <div className="mt-5 grid gap-4 sm:grid-cols-2">
           <label className="block text-sm text-sand-dark">
-            Conta corrente que recebe o repasse
-            <select value={settlement} onChange={(e) => setSettlement(e.target.value)} className={`mt-1.5 ${inputClass}`} aria-label="Conta de repasse">
+            {mode === 'bank' ? `Conta corrente onde caem os Pix do ${bank?.label ?? 'banco'}` : 'Conta corrente que recebe o repasse'}
+            <select value={settlement} onChange={(e) => setSettlement(e.target.value)} className={`mt-1.5 ${inputClass}`} aria-label={mode === 'bank' ? 'Conta que recebe as cobranças do banco' : 'Conta de repasse'}>
               <option value="">Selecione a conta corrente</option>
               {accounts.map((a) => <option key={a.id} value={a.id}>{[a.name, a.bankName, a.agency ? `ag. ${a.agency}` : null, a.accountNumber ? `c/c ${a.accountNumber}` : null].filter(Boolean).join(' · ')}</option>)}
             </select>
-            {!settlement ? <span className="mt-1 block text-xs text-amber-300">Escolha a conta: sem ela, o Asaas não emite cobranças e o repasse não tem onde ser lançado.</span> : null}
+            {!settlement ? <span className="mt-1 block text-xs text-amber-300">{mode === 'bank' ? 'Escolha a conta: sem ela, o banco não emite cobranças e a baixa automática não tem onde ser lançada.' : 'Escolha a conta: sem ela, o Asaas não emite cobranças e o repasse não tem onde ser lançado.'}</span> : null}
             {mismatch ? (
               <span className="mt-1 block text-xs text-amber-300">
                 Atenção: o {mismatch.join(', ')} desta conta de repasse não confere com os <em>Dados bancários</em> da loja ({[lodgeBank.bankName, lodgeBank.agency ? `ag. ${lodgeBank.agency}` : null, lodgeBank.account ? `c/c ${lodgeBank.account}` : null].filter(Boolean).join(' · ')}).
@@ -123,12 +145,14 @@ export default function CollectionSettings({ mode: initialMode, settlementAccoun
             ) : null}
           </label>
           <label className="block text-sm text-sand-dark">
-            Método emitido no Asaas
+            {mode === 'bank' ? 'Método emitido no banco' : 'Método emitido no Asaas'}
             <select value={billing} onChange={(e) => setBilling(e.target.value as 'PIX' | 'BOLETO')} className={`mt-1.5 ${inputClass}`} aria-label="Método de cobrança">
               <option value="PIX">Pix (cai na hora)</option>
-              <option value="BOLETO">Boleto (cai no mesmo dia ou no dia seguinte)</option>
+              {mode === 'asaas' || bank?.boleto ? <option value="BOLETO">Boleto (cai no mesmo dia ou no dia seguinte)</option> : null}
             </select>
+            {mode === 'bank' ? <span className="mt-1 block text-xs text-sand-dark">A baixa automática pelo banco vale para o Pix; boleto pago é conferido pelo extrato.</span> : null}
           </label>
+          {mode === 'asaas' ? (
           <label className="flex items-start gap-3 rounded-lg border border-white/8 bg-sigma-blue-deep/60 px-4 py-3 sm:col-span-2">
             <input type="checkbox" checked={autoEmit} onChange={(e) => setAutoEmit(e.target.checked)} className="mt-0.5 h-4 w-4 accent-gold" />
             <span className="text-sm text-sand">
@@ -141,6 +165,7 @@ export default function CollectionSettings({ mode: initialMode, settlementAccoun
               </span>
             </span>
           </label>
+          ) : null}
         </div>
       ) : null}
 

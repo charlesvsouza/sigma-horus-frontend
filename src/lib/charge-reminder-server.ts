@@ -3,7 +3,7 @@ import {
   groupReminders, inReminderScope, overdueMoreThan, reminderHtml, reminderSubject, reminderText,
   type ReminderGroup, type ReminderItem, type ReminderScope,
 } from '@/lib/charge-reminder';
-import { isAsaasMode, paymentInstructions, portalPayUrl } from '@/lib/collection';
+import { isAsaasMode, isBankMode, isProviderMode, paymentInstructions, portalPayUrl } from '@/lib/collection';
 import { brl } from '@/lib/currency';
 import { monthRange } from '@/lib/dues-punctuality';
 import { DUES_ACCOUNT_WHERE } from '@/lib/overdue';
@@ -49,7 +49,7 @@ export async function loadReminderContext(lodgeId: string, filter: { scope: Remi
           ...(filter.dueMonth ? { account: { is: { ...DUES_ACCOUNT_WHERE, dueDate: { gte: monthRange(filter.dueMonth).start, lt: monthRange(filter.dueMonth).end } } } } : {}),
         },
         select: {
-          id: true, number: true, amount: true, dueDate: true, status: true, description: true, asaasInvoiceUrl: true,
+          id: true, number: true, amount: true, dueDate: true, status: true, description: true, asaasInvoiceUrl: true, pixCopiaECola: true,
           member: { select: { id: true, name: true, email: true } },
           account: { select: { title: true, amount: true, status: true, payments: { select: { amount: true } } } },
         },
@@ -61,9 +61,11 @@ export async function loadReminderContext(lodgeId: string, filter: { scope: Remi
   if (!lodge) return null;
 
   const asaasMode = isAsaasMode(lodge);
+  const bankMode = isBankMode(lodge);
+  const providerMode = isProviderMode(lodge);
   const pixKey = lodge.pixKey?.trim() || null;
-  // Multa e juros no Pix só existem no Modo Loja (no Asaas quem calcula é o Asaas).
-  const lateCfg = lateChargeConfig(asaasMode ? null : lodge);
+  // Multa e juros no Pix só existem no Modo Loja (no Asaas/banco o valor é o da cobrança emitida).
+  const lateCfg = lateChargeConfig(providerMode ? null : lodge);
 
   const rows = data.invoices.flatMap((inv) => {
     if (!inv.member) return [];
@@ -80,10 +82,13 @@ export async function loadReminderContext(lodgeId: string, filter: { scope: Remi
       payAmount: pix.total,
       lateSentence: lateChargeSentence(pix, brl),
       // Modo Loja: Pix estático da cobrança (txid = número), com o valor de hoje.
-      pixCopyPaste: !asaasMode && pixKey
-        ? buildPixPayload({ key: pixKey, name: lodge.tradeName || lodge.name || 'Loja', city: lodge.city, amount: pix.total, txid: inv.number })
-        : null,
-      payUrl: asaasMode ? inv.asaasInvoiceUrl ?? null : null,
+      // Modo Banco: só o Pix emitido pelo banco (é ele que dá baixa sozinho); sem emissão, o irmão paga pelo portal.
+      pixCopyPaste: bankMode
+        ? inv.pixCopiaECola ?? null
+        : !asaasMode && pixKey
+          ? buildPixPayload({ key: pixKey, name: lodge.tradeName || lodge.name || 'Loja', city: lodge.city, amount: pix.total, txid: inv.number })
+          : null,
+      payUrl: providerMode ? inv.asaasInvoiceUrl ?? null : null,
     };
     return [{ member: { id: inv.member.id, name: inv.member.name, email: inv.member.email?.trim() || null }, item }];
   });
@@ -95,8 +100,8 @@ export async function loadReminderContext(lodgeId: string, filter: { scope: Remi
     channels,
     emailReady: channelsAvailable(channels).email,
     // No Modo Loja o portal só gera o QR se a loja tem chave Pix (mesma regra do payHint).
-    portalUrl: asaasMode || pixKey ? portalPayUrl() : null,
-    instructions: asaasMode ? null : paymentInstructions(lodge),
+    portalUrl: providerMode || pixKey ? portalPayUrl() : null,
+    instructions: providerMode ? null : paymentInstructions(lodge),
     groups: groupReminders(rows),
   };
 }

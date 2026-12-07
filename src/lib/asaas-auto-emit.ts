@@ -26,7 +26,7 @@ export async function autoEmitForLodge(lodgeId: string, now: Date = new Date()):
       select: {
         id: true, amount: true,
         member: { select: { cpf: true } },
-        account: { select: { memberId: true, amount: true, status: true, payments: { select: { amount: true } } } },
+        account: { select: { memberId: true, amount: true, status: true, eventId: true, payments: { select: { amount: true } } } },
       },
       orderBy: { dueDate: 'asc' },
     }),
@@ -48,7 +48,8 @@ export async function autoEmitForLodge(lodgeId: string, now: Date = new Date()):
       continue;
     }
     // Uma por vez: cada emissão faz rede (Asaas) fora de transação, como o clique da Tesouraria.
-    const r = await emitInvoiceCharge({ lodgeId, invoiceId: inv.id, actorId: AUTO_EMIT_ACTOR, value: decision.value });
+    // Cota de evento sai sempre em Pix (decisão do dono, 07/12/2026); o resto segue o padrão da loja.
+    const r = await emitInvoiceCharge({ lodgeId, invoiceId: inv.id, actorId: AUTO_EMIT_ACTOR, value: decision.value, ...(inv.account.eventId ? { billingType: 'PIX' } : {}) });
     if (r.ok) result.emitted++;
     else {
       console.error('emissão automática Asaas: falha', { lodgeId, invoiceId: inv.id, error: r.error });

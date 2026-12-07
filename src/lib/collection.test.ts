@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  feeFromNet, isAsaasMode, isOutOfPolicyMethod, normalizeBillingChoice, normalizeCollectionMode, paymentInstructions, payHint, portalPayUrl,
+  feeFromNet, isAsaasMode, isBankMode, isProviderMode, isOutOfPolicyMethod, normalizeBillingChoice, normalizeCollectionMode, paymentInstructions, payHint, portalPayUrl,
 } from './collection.ts';
 
 test('modo de recebimento: padrão é Modo Loja; só "asaas" liga o Asaas', () => {
@@ -11,6 +11,12 @@ test('modo de recebimento: padrão é Modo Loja; só "asaas" liga o Asaas', () =
   assert.equal(isAsaasMode({ collectionMode: 'asaas' }), true);
   assert.equal(isAsaasMode({ collectionMode: 'lodge' }), false);
   assert.equal(isAsaasMode(null), false);
+  assert.equal(normalizeCollectionMode('bank'), 'bank');
+  assert.equal(isAsaasMode({ collectionMode: 'bank' }), false);
+  assert.equal(isBankMode({ collectionMode: 'bank' }), true);
+  assert.equal(isProviderMode({ collectionMode: 'bank' }), true);
+  assert.equal(isProviderMode({ collectionMode: 'asaas' }), true);
+  assert.equal(isProviderMode({ collectionMode: 'lodge' }), false);
 });
 
 test('cartão fora: só Pix ou boleto são aceitos na emissão', () => {

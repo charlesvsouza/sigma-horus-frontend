@@ -39,7 +39,16 @@ interface OpenSummary { invoices: number; members: number; total: number; overdu
 type ListFilter = 'open' | 'overdue' | 'upcoming' | 'paid' | 'all';
 
 
-interface CollectionInfo { mode: 'lodge' | 'asaas'; settlementName: string | null; balance: number | null; instructions: string | null }
+interface CollectionInfo {
+  mode: 'lodge' | 'asaas' | 'bank';
+  /** Quem emite ("Asaas", "Itaú"…); null no Modo Loja. */
+  providerLabel: string | null;
+  /** Modo Banco: a integração está ativa? */
+  bankReady: boolean | null;
+  settlementName: string | null;
+  balance: number | null;
+  instructions: string | null;
+}
 
 export default function CobrancasClient({ invoices, chartAccounts, members, collection, openSummary }: { invoices: InvoiceItem[]; chartAccounts: ChartOption[]; members: MemberOption[]; collection: CollectionInfo; openSummary: OpenSummary }) {
   const router = useRouter();
@@ -64,6 +73,7 @@ export default function CobrancasClient({ invoices, chartAccounts, members, coll
   const [sharingId, setSharingId] = useState('');
   const [justCreated, setJustCreated] = useState<{ id: string; number: string } | null>(null);
   const lodgeMode = collection.mode === 'lodge';
+  const providerLabel = collection.providerLabel ?? 'Asaas';
   // Comprovante recebido fora do portal (ex.: WhatsApp), registrado pela Tesouraria.
   const [receiptCtx, setReceiptCtx] = useState<ReceiptContext | null>(null);
   const [receiptLoadingId, setReceiptLoadingId] = useState('');
@@ -135,10 +145,15 @@ export default function CobrancasClient({ invoices, chartAccounts, members, coll
     if (res.ok) {
       const link = data.invoiceUrl ?? data.bankSlipUrl ?? '';
       if (link) setAsaasLinks((prev) => ({ ...prev, [invoiceId]: link }));
-      setMessage({ kind: 'ok', text: 'Cobrança emitida no Asaas.' });
+      setMessage({
+        kind: 'ok',
+        text: collection.mode === 'bank'
+          ? `Cobrança emitida no ${providerLabel}. O Pix copia e cola vai no lembrete por e-mail e aparece no portal do irmão; a baixa é automática.`
+          : 'Cobrança emitida no Asaas.',
+      });
       router.refresh();
     } else {
-      setMessage({ kind: 'error', text: data.error ?? 'Erro ao emitir no Asaas.' });
+      setMessage({ kind: 'error', text: data.error ?? `Erro ao emitir no ${providerLabel}.` });
     }
   }
 
@@ -264,6 +279,14 @@ export default function CobrancasClient({ invoices, chartAccounts, members, coll
                 <span>Saldo do Asaas indisponível no momento.</span>
               )}
             </>
+          ) : collection.mode === 'bank' ? (
+            <>
+              <span className="font-semibold text-sand-light">Modo Banco · {providerLabel}</span>
+              <span title="O Pix é emitido pela API do banco; o dinheiro cai direto na conta da loja e a baixa é automática.">
+                Baixas na conta <strong className="text-sand">{collection.settlementName ?? '— escolha em Configurações da loja'}</strong>
+              </span>
+              {collection.bankReady ? <span>Baixa automática pela consulta ao banco.</span> : <span className="text-amber-300">Integração com o banco inativa — confira em Integrações.</span>}
+            </>
           ) : (
             <>
               <span className="font-semibold text-sand-light">Modo Loja</span>
@@ -276,7 +299,7 @@ export default function CobrancasClient({ invoices, chartAccounts, members, coll
             </>
           )}
         </div>
-        {collection.mode === 'asaas' && !collection.settlementName ? <Alert intent="warn">Escolha a conta corrente de repasse em Configurações da loja para poder emitir no Asaas.</Alert> : null}
+        {!lodgeMode && !collection.settlementName ? <Alert intent="warn">Escolha a conta corrente que recebe as cobranças em Configurações da loja para poder emitir no {providerLabel}.</Alert> : null}
 
         {panel === 'bulk' ? (
         <FormCard title="Cobrança em massa" description="Gera uma cobrança para todos os irmãos de uma vez (ex.: mensalidade). O número de cada cobrança é gerado automaticamente.">
@@ -401,8 +424,8 @@ export default function CobrancasClient({ invoices, chartAccounts, members, coll
                 Enviar lembretes por e-mail
               </Button>
               {!lodgeMode ? (
-                <Button type="button" variant="ghost" onClick={() => setBatchEmitOpen(true)} title="Emite no Asaas as cobranças em aberto que ainda não foram emitidas — você confere a lista antes">
-                  Emitir em lote no Asaas
+                <Button type="button" variant="ghost" onClick={() => setBatchEmitOpen(true)} title={`Emite no ${providerLabel} as cobranças em aberto que ainda não foram emitidas — você confere a lista antes`}>
+                  Emitir em lote no {providerLabel}
                 </Button>
               ) : null}
               {lodgeMode ? (
@@ -460,14 +483,14 @@ export default function CobrancasClient({ invoices, chartAccounts, members, coll
                     ) : null}
                     {invoice.status !== 'paid' ? (
                       <>
-                        {collection.mode === 'asaas' ? (
+                        {collection.mode === 'asaas' || (collection.mode === 'bank' && invoice.status !== 'billed') ? (
                         <button
                           onClick={() => emitAsaas(invoice.id)}
                           disabled={emittingId === invoice.id || !invoice.member}
-                          title={!invoice.member ? 'Vincule a cobrança a um membro com CPF' : 'Emite boleto/Pix no Asaas da loja'}
+                          title={!invoice.member ? 'Vincule a cobrança a um membro com CPF' : `Emite a cobrança no ${providerLabel} da loja`}
                           className="rounded-full border border-gold/40 px-3 py-1 text-xs font-medium text-gold/80 transition-all duration-200 ease-out hover:border-gold/60 hover:text-gold disabled:opacity-40"
                         >
-                          {emittingId === invoice.id ? 'Emitindo…' : invoice.status === 'billed' ? 'Reemitir' : 'Emitir no Asaas'}
+                          {emittingId === invoice.id ? 'Emitindo…' : invoice.status === 'billed' ? 'Reemitir' : `Emitir no ${providerLabel}`}
                         </button>
                         ) : null}
                         {lodgeMode && invoice.member ? (
@@ -493,7 +516,7 @@ export default function CobrancasClient({ invoices, chartAccounts, members, coll
       </div>
       {share ? <WhatsAppSendDialog key={share.key} share={share} onClose={() => setShare(null)} /> : null}
       {reminderOpen ? <ChargeReminderDialog onClose={() => setReminderOpen(false)} /> : null}
-      {batchEmitOpen ? <AsaasBatchEmitDialog onClose={() => setBatchEmitOpen(false)} onDone={() => router.refresh()} /> : null}
+      {batchEmitOpen ? <AsaasBatchEmitDialog providerLabel={providerLabel} onClose={() => setBatchEmitOpen(false)} onDone={() => router.refresh()} /> : null}
       {receiptCtx ? <RegisterReceiptDialog key={receiptCtx.invoiceId} ctx={receiptCtx} onClose={() => setReceiptCtx(null)} onDone={() => { setReceiptCtx(null); router.refresh(); }} /> : null}
     </main>
   );

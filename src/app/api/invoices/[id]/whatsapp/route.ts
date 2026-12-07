@@ -2,13 +2,14 @@ import QRCode from 'qrcode';
 import { AGREEMENT_ITEM_MESSAGE, agreementDebtAccountIds } from '@/lib/agreement-items';
 import { auth } from '@/lib/auth';
 import { chargeUrgency, invoiceOpenBalance, whatsAppChargeMessage } from '@/lib/charge-notice';
-import { isAsaasMode, paymentInstructions } from '@/lib/collection';
+import { isProviderMode, paymentInstructions } from '@/lib/collection';
 import { brl } from '@/lib/currency';
 import { lateChargeConfig, lateChargeSentence, pixAmount } from '@/lib/late-charge';
 import { buildPixPayload } from '@/lib/pix';
 import { CLOSED_INVOICE_STATUSES } from '@/lib/portal-invoice';
 import { withTenant } from '@/lib/prisma';
 import { requireLodgeAccess } from '@/lib/rbac';
+import { eventQuotaAccess } from '@/lib/event-charge-access';
 import { normalizeWhatsAppPhone, WHATSAPP_MANUAL_CHANNEL, whatsAppLogTitle } from '@/lib/whatsapp-link';
 import { NextResponse } from 'next/server';
 
@@ -23,11 +24,12 @@ import { NextResponse } from 'next/server';
 
 const MAX_TEXT = 4000;
 
-async function guard() {
+async function guard(invoiceId: string) {
   const session = await auth();
   const lodgeId = session?.user?.lodgeId ? String(session.user.lodgeId) : null;
   if (!lodgeId) return { ok: false as const, res: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) };
-  const access = await requireLodgeAccess(lodgeId, session?.user?.role, 'accounts', 'write');
+  // Cota de evento: Administrador e Venerável também enviam (lib/event-charge-access).
+  const access = await eventQuotaAccess(lodgeId, session?.user?.role, [invoiceId], await requireLodgeAccess(lodgeId, session?.user?.role, 'accounts', 'write'));
   if (!access.ok) return { ok: false as const, res: NextResponse.json({ error: access.error }, { status: access.status }) };
   return { ok: true as const, lodgeId };
 }
@@ -60,7 +62,7 @@ type Loaded = Awaited<ReturnType<typeof loadInvoice>>;
 function check({ invoice, lodge, inAgreement }: Loaded) {
   if (!invoice || !lodge) return { ok: false as const, res: NextResponse.json({ error: 'Cobrança não encontrada.' }, { status: 404 }) };
   if (inAgreement) return { ok: false as const, res: NextResponse.json({ error: AGREEMENT_ITEM_MESSAGE }, { status: 409 }) };
-  if (isAsaasMode(lodge)) return { ok: false as const, res: NextResponse.json({ error: 'O envio pelo WhatsApp está disponível apenas no Modo Loja.' }, { status: 409 }) };
+  if (isProviderMode(lodge)) return { ok: false as const, res: NextResponse.json({ error: 'O envio pelo WhatsApp está disponível apenas no Modo Loja.' }, { status: 409 }) };
   if (CLOSED_INVOICE_STATUSES.includes(invoice.status)) return { ok: false as const, res: NextResponse.json({ error: 'Esta cobrança já está paga ou cancelada.' }, { status: 409 }) };
   if (!invoice.member) return { ok: false as const, res: NextResponse.json({ error: 'Vincule a cobrança a um membro para enviar pelo WhatsApp.' }, { status: 400 }) };
   const balance = invoiceOpenBalance(invoice.amount, invoice.account);
@@ -69,9 +71,9 @@ function check({ invoice, lodge, inAgreement }: Loaded) {
 }
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const g = await guard();
-  if (!g.ok) return g.res;
   const { id } = await params;
+  const g = await guard(id);
+  if (!g.ok) return g.res;
   const c = check(await loadInvoice(g.lodgeId, id));
   if (!c.ok) return c.res;
   const { invoice, member, lodge, balance } = c;
@@ -115,9 +117,9 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 }
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const g = await guard();
-  if (!g.ok) return g.res;
   const { id } = await params;
+  const g = await guard(id);
+  if (!g.ok) return g.res;
   const c = check(await loadInvoice(g.lodgeId, id));
   if (!c.ok) return c.res;
 
@@ -139,9 +141,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
-  const g = await guard();
-  if (!g.ok) return g.res;
   const { id } = await params;
+  const g = await guard(id);
+  if (!g.ok) return g.res;
   const body = await request.json().catch(() => ({}));
   const logId = typeof body?.logId === 'string' ? body.logId : '';
   if (!logId || typeof body?.sent !== 'boolean') return NextResponse.json({ error: 'Informe o registro e se a mensagem foi enviada.' }, { status: 400 });

@@ -8,7 +8,9 @@ import { loadEndingMothers } from '@/lib/recurring-renewal';
 import { canLodgeAccessFor } from '@/lib/rbac';
 import { getAccountBalance } from '@/lib/asaas';
 import { buildLodgeAsaasConfig } from '@/lib/asaas-config';
-import { isAsaasMode, paymentInstructions } from '@/lib/collection';
+import { isAsaasMode, isBankMode, paymentInstructions } from '@/lib/collection';
+import { bancoIntegradoDe } from '@/lib/billing-provider-registry';
+import { bancoPorId } from '@/lib/bank-catalog';
 import { chargeUrgency, invoiceOpenBalance } from '@/lib/charge-notice';
 import { CLOSED_INVOICE_STATUSES } from '@/lib/portal-invoice';
 import { round2, sumMoney } from '@/lib/money';
@@ -45,7 +47,10 @@ export default async function CobrancasPage({ searchParams }: { searchParams: Pr
         endingMothers: await loadEndingMothers(db, String(lodgeId)),
         lodge: await db.lodge.findUnique({
           where: { id: String(lodgeId) },
-          select: { collectionMode: true, asaasSettlementAccountId: true, asaasApiKeyEnc: true, asaasEnv: true, pixKey: true, bankName: true, bankAgency: true, bankAccount: true },
+          select: {
+            collectionMode: true, asaasSettlementAccountId: true, asaasApiKeyEnc: true, asaasEnv: true, pixKey: true, bankName: true, bankAgency: true, bankAccount: true,
+            bankIntegrations: { select: { provider: true, status: true, settlementAccountId: true } },
+          },
         }),
       }))
     : { invoices: [], chartAccounts: [], members: [], lodge: null, hiddenOld: 0, endingMothers: [] };
@@ -57,14 +62,20 @@ export default async function CobrancasPage({ searchParams }: { searchParams: Pr
   let asaasBalance: number | null = null;
   const asaasConfig = asaasMode ? buildLodgeAsaasConfig(data.lodge) : null;
   if (asaasConfig) asaasBalance = await getAccountBalance(asaasConfig).catch(() => null);
-  const settlementName = asaasMode && data.lodge?.asaasSettlementAccountId
-    ? (await withTenant(String(lodgeId), (db) => db.financialAccount.findUnique({ where: { id: data.lodge!.asaasSettlementAccountId! }, select: { name: true } })))?.name ?? null
+  // Modo Banco: o banco conectado emite o Pix e a baixa vem da consulta ao banco.
+  const bankMode = isBankMode(data.lodge);
+  const bank = bankMode ? bancoIntegradoDe(data.lodge) : null;
+  const settlementId = asaasMode ? data.lodge?.asaasSettlementAccountId ?? null : bank?.settlementAccountId ?? null;
+  const settlementName = settlementId
+    ? (await withTenant(String(lodgeId), (db) => db.financialAccount.findUnique({ where: { id: settlementId }, select: { name: true } })))?.name ?? null
     : null;
   const collection = {
-    mode: asaasMode ? ('asaas' as const) : ('lodge' as const),
+    mode: asaasMode ? ('asaas' as const) : bankMode ? ('bank' as const) : ('lodge' as const),
+    providerLabel: asaasMode ? 'Asaas' : bankMode ? bancoPorId(bank?.provider)?.label ?? 'banco' : null,
+    bankReady: bankMode ? bank?.status === 'active' : null,
     settlementName,
     balance: asaasBalance,
-    instructions: asaasMode ? null : paymentInstructions(data.lodge),
+    instructions: asaasMode || bankMode ? null : paymentInstructions(data.lodge),
   };
 
   const invoices = data.invoices.map((i) => {

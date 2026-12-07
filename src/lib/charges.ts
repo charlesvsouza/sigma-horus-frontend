@@ -35,10 +35,12 @@ export interface ChargeInput {
   isRecurring?: boolean;
   recurringInterval?: string;
   recurringCount?: number | null;
+  /** Evento da loja (Hospitalaria → Eventos): a cota do irmão nasce vinculada ao evento. */
+  eventId?: string | null;
 }
 
 export type ChargeResult =
-  | { ok: true; invoiceIds: string[] }
+  | { ok: true; invoiceIds: string[]; accounts: { id: string; memberId: string }[] }
   | { ok: false; status: number; error: string };
 
 /**
@@ -96,6 +98,7 @@ export async function createChargesWithAccounts(db: Prisma.TransactionClient, in
       memberId,
       chartAccountId: chart.id,
       isDues: chart.isDues,
+      eventId: input.eventId ?? null,
     })),
     select: { id: true, memberId: true },
   });
@@ -118,5 +121,5 @@ export async function createChargesWithAccounts(db: Prisma.TransactionClient, in
     select: { id: true },
   });
 
-  return { ok: true, invoiceIds: invoices.map((i) => i.id) };
+  return { ok: true, invoiceIds: invoices.map((i) => i.id), accounts: accounts.map((a) => ({ id: a.id, memberId: a.memberId as string })) };
 }

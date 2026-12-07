@@ -51,6 +51,7 @@ export const BACKUP_MODELS = [
   'visitor',
   'sessionVisitor', // depois de session e visitor
   'chartAccount',
+  'lodgeEvent', // antes de account: a cota/gasto aponta para o evento
   'account',
   'expenseApproval', // depois de account (dupla aprovação de despesa)
   'materialLoan', // depois de account: a venda aponta para a conta a receber
@@ -72,6 +73,7 @@ export const BACKUP_MODELS = [
   'campaign',
   'campaignDonation',
   'campaignFile', // depois de campaign (documentos do pedido)
+  'lodgeEventParticipant', // depois de lodgeEvent, member e account (adesão do irmão ao evento)
   'rolePermission',
   'subscription',
   'auditLog',

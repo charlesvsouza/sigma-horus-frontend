@@ -197,7 +197,8 @@ export interface UnassignedTronco { paymentId: string; amount: number; paidAt: D
 /** Entradas do Tronco já lançadas no caixa que não estão ligadas a nenhuma sessão (extrato, Pagamentos, aporte avulso…). */
 export async function loadUnassignedTronco(db: Db, lodgeId: string): Promise<UnassignedTronco[]> {
   const payments = await db.payment.findMany({
-    where: { lodgeId, account: { type: 'RECEIVABLE', sessionId: null, sessionDate: null, chartAccount: fundChartWhere('tronco') } },
+    // eventId: null — a sobra de um evento repassada ao Tronco (Hospitalaria → Eventos) não é Tronco de sessão.
+    where: { lodgeId, account: { type: 'RECEIVABLE', sessionId: null, sessionDate: null, eventId: null, chartAccount: fundChartWhere('tronco') } },
     select: { id: true, amount: true, paidAt: true, method: true, note: true, bankAccount: { select: { name: true } } },
     orderBy: { paidAt: 'desc' },
     take: 100,

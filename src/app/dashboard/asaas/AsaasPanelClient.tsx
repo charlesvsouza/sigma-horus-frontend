@@ -74,7 +74,7 @@ export default function AsaasPanelClient({ asaasMode, env, connected, webhookOk,
 
         {!asaasMode ? (
           <div className="rounded-xl border border-white/8 bg-sigma-card p-4 text-sm text-sand-dark">
-            A loja está no <strong>Modo Loja</strong> (recebimento direto na conta da loja). Se já usou o Asaas antes, o histórico continua abaixo.
+            A loja não está no <strong>Modo Asaas</strong> (recebe direto na conta da loja ou pelo banco). Se já usou o Asaas antes, o histórico continua abaixo.
           </div>
         ) : null}
         {asaasMode && !connected ? (

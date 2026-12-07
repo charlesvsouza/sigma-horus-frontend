@@ -1,7 +1,7 @@
 import { PAYMENT_PROOF_ENTITY } from '@/lib/payment-proof';
 import { currentExpenseReceipt, EXPENSE_RECEIPT_ENTITY, EXPENSE_RECEIPT_REMOVED_ENTITY } from '@/lib/expense-receipt';
 import { auth } from '@/lib/auth';
-import { isAsaasMode } from '@/lib/collection';
+import { isAsaasMode, isBankMode } from '@/lib/collection';
 import { canRegisterPreOpening, settlementTypeOf } from '@/lib/settlement-type';
 import { todayBR } from '@/lib/date-only';
 import { matchNoticesToBank } from '@/lib/notice-bank-match';
@@ -221,7 +221,7 @@ export default async function PagamentosPage({ searchParams }: { searchParams: P
       revenueCharts={data.revenueCharts}
       notices={notices}
       currentUserId={session?.user?.id ?? null}
-      asaasMode={isAsaasMode(data.lodgeMode)}
+      autoSettleBy={isAsaasMode(data.lodgeMode) ? 'Asaas' : isBankMode(data.lodgeMode) ? 'banco' : null}
       canPreOpening={canRegisterPreOpening(session?.user?.role)}
       initialAccountId={conta && openById.has(conta) ? conta : null}
     />

@@ -7,8 +7,9 @@ import { openBankCredentials, type BankCredentials } from '@/lib/bank-credential
 import type { BillingProvider } from '@/lib/billing-provider';
 
 /**
- * Escolha do provedor de cobrança da loja: banco conectado (ativo) vence o Asaas; sem banco,
- * Asaas; sem nada, nenhum provedor.
+ * Escolha do provedor de cobrança da loja, pelo modo escolhido em Configurações:
+ *  - Modo Banco → só o banco conectado (ativo); Modo Asaas → só o Asaas; Modo Loja → nenhum.
+ *  - Sem o modo no select (telas antigas/integrações): banco ativo vence o Asaas.
  *
  * Banco com adaptador próprio (Itaú, que também emite boleto) usa o adaptador; qualquer outro
  * banco do catálogo entra pelo provedor **padrão Bacen** (Pix), sem código novo por banco.
@@ -16,6 +17,8 @@ import type { BillingProvider } from '@/lib/billing-provider';
 
 /** Campos da loja que decidem o provedor (o select de cada consulta precisa trazer estes). */
 export interface LodgeBillingRow {
+  /** Modo de recebimento da loja; quando vem, manda na escolha do provedor. */
+  collectionMode?: string | null;
   asaasApiKeyEnc?: string | null;
   asaasEnv?: string | null;
   /** Integrações bancárias da loja (hoje uma; a lista já comporta mais de um banco). */
@@ -35,8 +38,14 @@ export interface LodgeBillingRow {
   }> | null;
 }
 
+/** Campos da integração bancária que a escolha do provedor usa (todos os bancos, não só o Itaú). */
+export const BANK_INTEGRATION_SELECT = {
+  provider: true, env: true, status: true, clientIdEnc: true, clientSecretEnc: true, certificateEnc: true,
+  privateKeyEnc: true, pixKey: true, tokenPath: true,
+} as const;
+
 /** A integração bancária da loja (o Itaú é o banco homologado hoje). */
-export function bancoIntegradoDe(lodge: LodgeBillingRow | null | undefined) {
+export function bancoIntegradoDe<T extends { provider: string; status: string }>(lodge: { bankIntegrations?: T[] | null } | null | undefined): T | null {
   const lista = lodge?.bankIntegrations ?? [];
   // Se a loja tiver mais de um banco no futuro, o primeiro homologado (e ativo) manda.
   return lista.find((b) => b.status === 'active' && bancoPorId(b.provider)?.status === 'ready') ?? lista[0] ?? null;
@@ -79,21 +88,33 @@ export function itauConfigFrom(lodge: LodgeBillingRow | null | undefined): ItauC
   return { env: c.env, credentials: c.credentials, pixKey: c.pixKey, tokenPath: c.tokenPath };
 }
 
-export function resolveBillingProvider(lodge: LodgeBillingRow | null): BillingProvider | null {
+function bankProvider(lodge: LodgeBillingRow | null): BillingProvider | null {
   const banco = bancoConfigDe(lodge);
-  if (banco) {
-    if (banco.spec.id === 'itau') {
-      return createItauProvider({ env: banco.env, credentials: banco.credentials, pixKey: banco.pixKey, tokenPath: banco.tokenPath });
-    }
-    // Demais bancos: Pix padrão Bacen, dirigido pelo catálogo.
-    return createBacenPixProvider(banco.spec, {
-      env: banco.env,
-      credentials: banco.credentials,
-      pixKey: banco.pixKey,
-    });
+  if (!banco) return null;
+  if (banco.spec.id === 'itau') {
+    return createItauProvider({ env: banco.env, credentials: banco.credentials, pixKey: banco.pixKey, tokenPath: banco.tokenPath });
   }
+  // Demais bancos: Pix padrão Bacen, dirigido pelo catálogo.
+  return createBacenPixProvider(banco.spec, { env: banco.env, credentials: banco.credentials, pixKey: banco.pixKey });
+}
+
+function asaasProvider(lodge: LodgeBillingRow | null): BillingProvider | null {
   const asaas = buildLodgeAsaasConfig(lodge);
   return asaas ? createAsaasProvider(asaas) : null;
+}
+
+export function resolveBillingProvider(lodge: LodgeBillingRow | null): BillingProvider | null {
+  const mode = lodge?.collectionMode;
+  if (mode === 'bank') return bankProvider(lodge);
+  if (mode === 'asaas') return asaasProvider(lodge);
+  if (mode === 'lodge') return null;
+  // Modo não informado no select: banco ativo vence o Asaas (comportamento anterior ao Modo Banco).
+  return bankProvider(lodge) ?? asaasProvider(lodge);
+}
+
+/** Provedor do banco, independente do modo (baixa automática de cobranças já emitidas no banco). */
+export function resolveBankProvider(lodge: LodgeBillingRow | null): BillingProvider | null {
+  return bankProvider(lodge);
 }
 
 export interface ProviderSummary {

@@ -137,7 +137,7 @@ const NAV: NavGroupDef[] = [
         items: [
           { href: '/dashboard/cobrancas', label: 'Cobranças', roles: ['admin', 'treasurer'] },
           // Cobranças emitidas no Asaas: aguardando, vencidas, pagas e baixadas, saldo e tarifas.
-          { href: '/dashboard/asaas', label: 'Painel do Asaas', roles: ['admin', 'treasurer'] },
+          { href: '/dashboard/painel-cobranca', label: 'Painel de cobrança', roles: ['admin', 'treasurer'] },
           // Conferir os avisos "Já paguei" e dar baixa (quitar) ou recusar; também registra pagamento à mão.
           { href: '/dashboard/pagamentos', label: 'Baixa de pagamentos', roles: ['admin', 'treasurer'] },
           { href: '/dashboard/relatorios/inadimplencia', label: 'Inadimplência (Art. 002)', roles: ['admin', 'venerable', 'treasurer'] },
@@ -181,6 +181,8 @@ const NAV: NavGroupDef[] = [
     items: [
       { href: '/dashboard/hospitalaria/irmaos', label: 'Irmãos (consulta)', roles: ['admin', 'venerable', 'hospitaller'] },
       { href: '/dashboard/hospitalaria/campanhas', label: 'Campanhas', roles: ['admin', 'venerable', 'hospitaller', 'treasurer'] },
+      // Eventos (ágape, banquete…): Hospitaleiro organiza; Tesouraria cobra, lança gastos e encerra. Ver lib/lodge-event.ts.
+      { href: '/dashboard/hospitalaria/eventos', label: 'Eventos', roles: ['admin', 'venerable', 'hospitaller', 'treasurer'] },
       { href: '/dashboard/portal/hospitalaria', label: 'Hospitalaria', roles: ['member'] },
     ],
   },

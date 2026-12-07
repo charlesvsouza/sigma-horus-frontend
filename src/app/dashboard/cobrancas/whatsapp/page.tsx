@@ -1,7 +1,7 @@
 import { agreementDebtAccountIds } from '@/lib/agreement-items';
 import { auth } from '@/lib/auth';
 import { chargeUrgency, invoiceOpenBalance } from '@/lib/charge-notice';
-import { isAsaasMode } from '@/lib/collection';
+import { isProviderMode } from '@/lib/collection';
 import { CLOSED_INVOICE_STATUSES } from '@/lib/portal-invoice';
 import { withTenant } from '@/lib/prisma';
 import { requireLodgeAccess } from '@/lib/rbac';
@@ -45,8 +45,8 @@ export default async function WhatsAppQueuePage() {
     return { lodge, invoices: invoices.filter((i) => !inAgreement.has(i.accountId)), logs };
   });
 
-  if (isAsaasMode(data.lodge)) {
-    return denied('O envio pelo WhatsApp é do Modo Loja. No Modo Asaas, o link da cobrança emitida e as notificações do próprio Asaas cumprem esse papel.');
+  if (isProviderMode(data.lodge)) {
+    return denied('O envio pelo WhatsApp é do Modo Loja. No Modo Asaas ou Banco, a cobrança emitida (com o Pix dela) vai pelo lembrete por e-mail e pelo portal do irmão.');
   }
 
   // Por número de cobrança (logs do mais recente para o mais antigo): último envio confirmado e

@@ -78,3 +78,12 @@ test('sandbox aparece como homologação na tela', () => {
   const s = billingProviderSummary({ asaasApiKeyEnc: null, asaasEnv: null, bankIntegrations: [integracao({ env: 'sandbox' })] });
   assert.match(s.label, /homologação/i);
 });
+
+test('o modo da loja manda: Banco só usa o banco, Asaas só o Asaas, Loja nenhum', () => {
+  const base = { asaasApiKeyEnc: selada.clientSecretEnc, asaasEnv: 'production', bankIntegrations: [integracao()] };
+  assert.equal(resolveBillingProvider({ ...base, collectionMode: 'bank' })?.id, 'itau');
+  assert.equal(resolveBillingProvider({ ...base, collectionMode: 'asaas' })?.id, 'asaas');
+  assert.equal(resolveBillingProvider({ ...base, collectionMode: 'lodge' }), null);
+  // Modo Banco com o banco sem certificado não cai para o Asaas.
+  assert.equal(resolveBillingProvider({ ...base, collectionMode: 'bank', bankIntegrations: [integracao({ certificateEnc: null })] }), null);
+});

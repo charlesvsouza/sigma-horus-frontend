@@ -25,12 +25,13 @@ export interface PendingAccount {
 }
 
 export interface CollectionInfo {
-  mode: 'lodge' | 'asaas';
+  /** Modo Loja (Pix na chave da loja), Asaas ou Banco (Pix emitido pela API do banco, baixa automática). */
+  mode: 'lodge' | 'asaas' | 'bank';
   hasPixKey: boolean;
 }
 
 interface PayResult {
-  mode: 'lodge' | 'asaas';
+  mode: 'lodge' | 'asaas' | 'bank';
   amount: number;
   /** Modo Loja com multa e juros: valor original e o acréscimo incluído no Pix. */
   principal?: number;
@@ -70,8 +71,10 @@ export function PendenciasCard({
   const [groupIds, setGroupIds] = useState<string[]>([]);
 
   const total = accounts.reduce((sum, a) => sum + a.balance, 0);
-  const canPayOnline = collection?.mode === 'asaas' || Boolean(collection?.hasPixKey);
-  const canGroup = canPayOnline && accounts.length >= 2;
+  const providerMode = collection?.mode === 'asaas' || collection?.mode === 'bank';
+  const canPayOnline = providerMode || Boolean(collection?.hasPixKey);
+  // No Modo Banco o Pix é um por cobrança: sem "pagar várias juntas".
+  const canGroup = canPayOnline && collection?.mode !== 'bank' && accounts.length >= 2;
   const chosen = accounts.filter((a) => selected.includes(a.id));
   const chosenTotal = chosen.reduce((sum, a) => sum + a.balance, 0);
 
@@ -188,7 +191,9 @@ export function PendenciasCard({
   function outsidePanel() {
     return (
       <div className="mt-4 space-y-2 rounded-lg border border-gold/20 bg-sigma-blue-deep/70 p-4">
-        <p className="text-xs text-sand-dark">Pagou por fora do Asaas (Pix direto na conta da loja, dinheiro, depósito)? Avise a Tesouraria e anexe o comprovante: ela confere e dá a baixa. Se a cobrança do Asaas já tiver sido enviada, ela fica sem efeito quando a baixa for dada.</p>
+        <p className="text-xs text-sand-dark">{collection?.mode === 'asaas'
+          ? 'Pagou por fora do Asaas (Pix direto na conta da loja, dinheiro, depósito)? Avise a Tesouraria e anexe o comprovante: ela confere e dá a baixa. Se a cobrança do Asaas já tiver sido enviada, ela fica sem efeito quando a baixa for dada.'
+          : 'Pagou por outro meio (dinheiro, depósito, Pix sem o QR da cobrança)? Avise a Tesouraria e anexe o comprovante: ela confere e dá a baixa.'}</p>
         {noticeMsg ? (
           <Alert intent="ok">{noticeMsg}</Alert>
         ) : (
@@ -237,10 +242,10 @@ export function PendenciasCard({
               <Button size="sm" variant="secondary" onClick={() => void copy()}>{copied ? 'Copiado!' : 'Copiar código'}</Button>
             </div>
           ) : null}
-          {result.mode === 'asaas' ? (
+          {result.mode !== 'lodge' ? (
             <>
               {result.invoiceUrl ? (
-                <a href={result.invoiceUrl} target="_blank" rel="noreferrer" className="inline-flex text-xs text-gold hover:text-gold-light">Abrir a cobrança no Asaas</a>
+                <a href={result.invoiceUrl} target="_blank" rel="noreferrer" className="inline-flex text-xs text-gold hover:text-gold-light">{result.mode === 'asaas' ? 'Abrir a cobrança no Asaas' : 'Abrir a cobrança'}</a>
               ) : null}
               <p className="text-xs text-sand-dark">
                 A confirmação é automática: depois do Pix, {forGroup ? 'as contas saem' : 'a conta sai'} das pendências em instantes e o recibo fica no seu extrato.
@@ -380,8 +385,8 @@ export function PendenciasCard({
                       {busyId === a.id ? 'Gerando…' : isOpen && result ? 'Fechar' : 'Pagar'}
                     </Button>
                   ) : null}
-                  {collection?.mode === 'asaas' && !a.paidNoticeAt ? (
-                    <button type="button" onClick={() => openOutside(a.id)} className="text-xs text-gold hover:text-gold-light" aria-expanded={isOpen && outside}>Paguei fora do Asaas</button>
+                  {providerMode && !a.paidNoticeAt ? (
+                    <button type="button" onClick={() => openOutside(a.id)} className="text-xs text-gold hover:text-gold-light" aria-expanded={isOpen && outside}>{collection?.mode === 'asaas' ? 'Paguei fora do Asaas' : 'Paguei por outro meio'}</button>
                   ) : null}
                 </div>
               </div>

@@ -3,6 +3,8 @@ import { withTenant } from '@/lib/prisma';
 import ConfiguracoesClient from './ConfiguracoesClient';
 import { normalizeRole } from '@/lib/rbac';
 import { normalizeBillingChoice, normalizeCollectionMode } from '@/lib/collection';
+import { BANK_INTEGRATION_SELECT, bancoConfigDe, bancoIntegradoDe } from '@/lib/billing-provider-registry';
+import { bancoPorId } from '@/lib/bank-catalog';
 
 const EMPTY: Record<string, string> = {
   name: '', legalName: '', tradeName: '', cnpj: '', email: '', phone: '', crestUrl: '',
@@ -46,7 +48,10 @@ export default async function ConfiguracoesPage() {
     ? await withTenant(String(lodgeId), async (db) => ({
         lodge: await db.lodge.findUnique({
           where: { id: String(lodgeId) },
-          select: { collectionMode: true, asaasSettlementAccountId: true, asaasBillingType: true, asaasAutoEmit: true, asaasApiKeyEnc: true, pixKey: true, bankName: true, bankAgency: true, bankAccount: true },
+          select: {
+            collectionMode: true, asaasSettlementAccountId: true, asaasBillingType: true, asaasAutoEmit: true, asaasApiKeyEnc: true, pixKey: true, bankName: true, bankAgency: true, bankAccount: true,
+            bankIntegrations: { select: { ...BANK_INTEGRATION_SELECT, settlementAccountId: true } },
+          },
         }),
         accounts: await db.financialAccount.findMany({
           where: { lodgeId: String(lodgeId), active: true, kind: 'bank', isInvestment: false, purpose: 'general' },
@@ -55,8 +60,19 @@ export default async function ConfiguracoesPage() {
         }),
       }))
     : null;
+  // Banco conectado (Integrações → Cobrança pelo banco): o Modo Banco só pode ser escolhido com ele validado.
+  const bankRow = bancoIntegradoDe(collectionData?.lodge);
+  const bankSpec = bancoPorId(bankRow?.provider);
   const collection = {
     mode: normalizeCollectionMode(collectionData?.lodge?.collectionMode),
+    bank: bankRow
+      ? {
+          label: bankSpec?.label ?? bankRow.provider,
+          ready: Boolean(bancoConfigDe(collectionData?.lodge)),
+          boleto: bankSpec?.boleto === 'proprio',
+          settlementAccountId: bankRow.settlementAccountId ?? '',
+        }
+      : null,
     settlementAccountId: collectionData?.lodge?.asaasSettlementAccountId ?? '',
     billingType: normalizeBillingChoice(collectionData?.lodge?.asaasBillingType),
     autoEmit: Boolean(collectionData?.lodge?.asaasAutoEmit),

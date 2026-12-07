@@ -154,6 +154,8 @@ model Lodge {
   reimbursementFiles ReimbursementFile[]
   campaignFiles      CampaignFile[]
   hospitalityRequestFiles HospitalityRequestFile[]
+  lodgeEvents        LodgeEvent[]
+  lodgeEventParticipants LodgeEventParticipant[]
   bankIntegrations        BankIntegration[]
   expenseApprovals   ExpenseApproval[]
   ledgerCheckpoints  LedgerCheckpoint[]
@@ -268,6 +270,7 @@ model Member {
   memberBlocks       MemberBlock[]
   restrictions       MemberRestriction[]
   reimbursements     Reimbursement[]
+  eventParticipations LodgeEventParticipant[]
   @@index([lodgeId])
 }
 
@@ -413,6 +416,7 @@ model Account {
   sessionId      String?  // sessão do dia em que o lançamento ocorreu (ex.: doação ao Tronco na sessão em curso)
   sessionDate    DateTime? // Tronco de uma sessão que não está cadastrada no sistema (sessão antiga): só o dia em que ocorreu
   degreeFeePlanId String? // cota de um plano de taxa de grau (iniciação/elevação/exaltação)
+  eventId        String?  // evento da loja (Hospitalaria → Eventos): cota de irmão, gasto ou outra receita do evento
   type           String   // RECEIVABLE | PAYABLE
   title          String
   amount         Float
@@ -436,6 +440,8 @@ model Account {
   bankAccount  FinancialAccount? @relation(fields: [bankAccountId], references: [id], onDelete: SetNull)
   session      Session?     @relation(fields: [sessionId], references: [id], onDelete: SetNull)
   degreeFeePlan DegreeFeePlan? @relation(fields: [degreeFeePlanId], references: [id], onDelete: SetNull)
+  event        LodgeEvent?  @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  eventParticipant LodgeEventParticipant?
   payments     Payment[]
   invoices     Invoice[]
   expenseApprovals ExpenseApproval[]
@@ -446,6 +452,7 @@ model Account {
   @@index([bankAccountId])
   @@index([sessionId])
   @@index([degreeFeePlanId])
+  @@index([eventId])
   @@index([lodgeId, dueDate])
   @@index([memberId])
 }
@@ -1263,6 +1270,60 @@ model CampaignDonation {
   campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
 
   @@index([lodgeId, campaignId])
+}
+
+// Evento da loja (Hospitalaria → Eventos: ágape, banquete, festa da Ordem…). O dinheiro NÃO fica aqui:
+// a cota de cada irmão que aderiu é uma conta a receber (Account.eventId) com cobrança Pix, e cada gasto é
+// uma conta a pagar com o mesmo vínculo — assim caixa, balancete, DRE e fechamento já enxergam tudo pela
+// categoria. A prestação de contas soma o que está vinculado (lib/lodge-event.ts). Ao encerrar, a sobra
+// vai para o Tronco (par de lançamentos guardado em surplus*AccountId); o déficit fica a cargo da loja.
+model LodgeEvent {
+  id              String    @id @default(cuid())
+  lodgeId         String
+  title           String
+  kind            String    // agape | banquet | order_feast | fellowship | anniversary | charity | other
+  kindOther       String?   // texto livre quando kind = other
+  date            DateTime  // dia do evento (só dia, meia-noite UTC)
+  description     String?
+  quotaAmount     Float     @default(0) // valor da cota combinada por irmão (padrão; cada adesão pode ter o seu)
+  quotaDueDate    DateTime? // vencimento das cobranças das cotas
+  revenueChartId  String?   // categoria das cotas (padrão 1.5.05 Receitas de Eventos)
+  expenseChartId  String?   // categoria dos gastos (padrão 2.1.11 Despesas com Eventos)
+  status          String    @default("open") // open | closed | canceled
+  isPublic        Boolean   @default(true)   // prestação de contas visível a todos os irmãos no portal
+  closedAt        DateTime?
+  closedById      String?
+  surplusAmount   Float?    // sobra repassada ao Tronco no encerramento
+  surplusOutAccountId    String? // conta a pagar (saída do evento) do repasse da sobra
+  surplusTroncoAccountId String? // conta a receber (entrada no Tronco) do repasse da sobra
+  createdById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  lodge        Lodge                   @relation(fields: [lodgeId], references: [id], onDelete: Cascade)
+  participants LodgeEventParticipant[]
+  accounts     Account[]
+
+  @@index([lodgeId, date])
+}
+
+// Irmão que aderiu ao evento (marcado na lista). Só quem está aqui recebe a cobrança da cota.
+model LodgeEventParticipant {
+  id          String   @id @default(cuid())
+  lodgeId     String
+  eventId     String
+  memberId    String
+  quotaAmount Float
+  accountId   String?  @unique // conta a receber da cota (nasce quando a Tesouraria gera a cobrança)
+  createdAt   DateTime @default(now())
+
+  lodge   Lodge      @relation(fields: [lodgeId], references: [id], onDelete: Cascade)
+  event   LodgeEvent @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  member  Member     @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  account Account?   @relation(fields: [accountId], references: [id], onDelete: SetNull)
+
+  @@unique([eventId, memberId])
+  @@index([lodgeId, eventId])
 }
 
 // RBAC persistido por loja: matriz papel × recurso × ação.
